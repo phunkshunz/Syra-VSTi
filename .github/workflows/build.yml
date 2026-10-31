@@ -1,0 +1,113 @@
+name: Bygg SYRA
+
+# SYRA är en betald specialutgåva: inga publika releaser.
+# Zip-filerna finns som artefakter under Actions -> senaste körningen.
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (Universal)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Konfigurera
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Bygg
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Testa ljudmotorn
+        run: |
+          clang++ -O2 -std=c++17 tests/engine_test.cpp -o build/engine_test
+          ./build/engine_test
+
+      - name: Signera (ad hoc) och packa
+        run: |
+          ART=build/Syra_artefacts/Release
+          mkdir -p dist/SYRA-macOS
+          cp -R "$ART/VST3/SYRA.vst3" dist/SYRA-macOS/
+          cp -R "$ART/AU/SYRA.component" dist/SYRA-macOS/
+          codesign --force --deep -s - dist/SYRA-macOS/SYRA.vst3
+          codesign --force --deep -s - dist/SYRA-macOS/SYRA.component
+          cp installer/installera.command dist/SYRA-macOS/
+          chmod +x dist/SYRA-macOS/installera.command
+          cp installer/LAS_MIG.txt dist/SYRA-macOS/
+          cp installer/README_EN.txt dist/SYRA-macOS/
+          lipo -info dist/SYRA-macOS/SYRA.vst3/Contents/MacOS/SYRA
+          cd dist && ditto -c -k --keepParent SYRA-macOS SYRA-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SYRA-macOS
+          path: dist/SYRA-macOS.zip
+
+
+  windows:
+    name: Windows (VST3)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Konfigurera
+        run: cmake -B build -A x64
+
+      - name: Bygg
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Packa
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/SYRA-Windows | Out-Null
+          Copy-Item -Recurse build/Syra_artefacts/Release/VST3/SYRA.vst3 dist/SYRA-Windows/
+          Copy-Item installer/installera.bat dist/SYRA-Windows/
+          Copy-Item installer/LAS_MIG.txt dist/SYRA-Windows/
+          Copy-Item installer/README_EN.txt dist/SYRA-Windows/
+          Compress-Archive -Path dist/SYRA-Windows -DestinationPath dist/SYRA-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SYRA-Windows
+          path: dist/SYRA-Windows.zip
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installera beroenden
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libwebkit2gtk-4.0-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: Konfigurera
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Bygg
+        run: cmake --build build --config Release --target Syra_VST3 Syra_LV2 -j 4
+
+      - name: Paketera
+        run: |
+          mkdir -p dist/SYRA
+          for t in Syra; do
+            cp -R build/${t}_artefacts/Release/VST3/*.vst3 dist/SYRA/
+            cp -R build/${t}_artefacts/Release/LV2/*.lv2 dist/SYRA/
+          done
+          cp scripts/installera-linux.sh dist/SYRA/
+          cp installer/LAS_MIG.txt installer/README_EN.txt dist/SYRA/
+          chmod +x dist/SYRA/installera-linux.sh
+          cd dist && zip -r -y SYRA-Linux.zip SYRA
+
+      - name: Ladda upp
+        uses: actions/upload-artifact@v4
+        with:
+          name: SYRA-Linux
+          path: dist/SYRA-Linux.zip

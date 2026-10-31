@@ -1,0 +1,237 @@
+#pragma once
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "PluginProcessor.h"
+#include "Sprak.h"
+
+//==============================================================================
+// MASKINHALLEN-grafit. Accentfärgen följer SYRAHALT som ett pH-papper.
+namespace SyraColours
+{
+    // Specialutgåva: bryter MASKINHALLEN-grafiten med en giftgrön, nästan svart botten
+    const juce::Colour bg     { 0xff090c07 };
+    const juce::Colour panel  { 0xff11150e };
+    const juce::Colour card   { 0xff141a10 };
+    const juce::Colour well   { 0xff060805 };
+    const juce::Colour edge   { 0xff222b1c };
+    const juce::Colour edgeHi { 0xff34422b };
+    const juce::Colour acid   { 0xffc6f23a };   // grundaccent: syragrön
+    const juce::Colour white  { 0xfff1f6e6 };
+    const juce::Colour text   { 0xffd2dcc3 };
+    const juce::Colour grey   { 0xff8e9a82 };
+    const juce::Colour dim    { 0xff5c6653 };
+
+    juce::Colour forPH (float ph);   // pH 0 rött ... 7 grönt ... 14 lila
+}
+
+juce::Font syraFont (float size, bool bold = true, float kerning = 0.f);
+juce::Font syraMono (float size);
+
+class SyraLookAndFeel : public juce::LookAndFeel_V4
+{
+public:
+    SyraLookAndFeel();
+    juce::Colour accent = SyraColours::acid;
+    void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos,
+                           float startAngle, float endAngle, juce::Slider&) override;
+    void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
+    juce::Font getComboBoxFont (juce::ComboBox&) override { return syraFont (13.f, true, 0.04f); }
+    juce::Font getPopupMenuFont() override               { return syraFont (14.f, false); }
+    void drawBubble (juce::Graphics&, juce::BubbleComponent&, const juce::Point<float>&, const juce::Rectangle<float>& body) override;
+    juce::Font getSliderPopupFont (juce::Slider&) override { return syraMono (13.f); }
+};
+
+//==============================================================================
+class PanelButton : public juce::Button
+{
+public:
+    enum Style { Solid, Outline, Small };
+    PanelButton (const juce::String& name, Style s) : juce::Button (name), style (s) {}
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+    juce::Colour* accent = nullptr;
+private:
+    Style style;
+};
+
+class DiceButton : public juce::Button
+{
+public:
+    DiceButton() : juce::Button ("dice") { setTooltip (sprak::trU ("Släng tärningen för bara den här sektionen")); }
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+    juce::Colour* accent = nullptr;
+};
+
+// Av/på-bricka (DUBBEL, SEKV PÅ)
+class Chip : public juce::ToggleButton
+{
+public:
+    explicit Chip (const juce::String& t) : juce::ToggleButton (t) {}
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+    juce::Colour* accent = nullptr;
+};
+
+//==============================================================================
+// De sju filtren som en rad brickor, kopplade till parametern "filtertyp"
+class FilterSelector : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    FilterSelector (juce::RangedAudioParameter& p, juce::Colour* acc);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+private:
+    int indexAt (juce::Point<int>) const;
+    juce::ParameterAttachment attachment;
+    int selected = 0, hover = -1;
+    juce::Colour* accent;
+};
+
+//==============================================================================
+// Oscilloskop: vågformen efter filter och effekter, triggad på nollgenomgång
+class ScopeView : public juce::Component
+{
+public:
+    explicit ScopeView (SyraProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+    juce::Colour accent = SyraColours::acid;
+    juce::String filterName, phText;
+private:
+    SyraProcessor& proc;
+    std::vector<float> snap;
+};
+
+// pH-remsa 0..14 med markör
+class PhStrip : public juce::Component
+{
+public:
+    void paint (juce::Graphics&) override;
+    float ph = 7.f;
+};
+
+//==============================================================================
+// 16-stegs 303-sekvenserare
+class StepGrid : public juce::Component
+{
+public:
+    explicit StepGrid (SyraProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    void refresh() { pat = proc.getPattern(); repaint(); }
+    int playing = -1;
+    juce::Colour accent = SyraColours::acid;
+
+private:
+    enum Row { NoteRow = 0, OctRow, OnRow, AccRow, SlideRow, NumRows };
+    juce::Rectangle<float> cell (int step, int row) const;
+    float rowTop (int row) const;
+    float rowH (int row) const;
+    bool hit (juce::Point<int>, int& step, int& row) const;
+    void commit() { proc.setPattern (pat); }
+
+    SyraProcessor& proc;
+    syra::Pattern pat;
+    int dragStep = -1, dragStartNote = 0, dragStartY = 0;
+    int paintRow = -1; bool paintValue = false;
+};
+
+//==============================================================================
+struct Knob
+{
+    juce::Slider slider;
+    juce::Label  label;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+};
+
+// Själva panelen. Byggs om när språket byts.
+class SyraPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit SyraPanel (SyraProcessor&);
+    ~SyraPanel() override;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+    Knob& addKnob (const char* paramId, const juce::String& text);
+    void placeKnob (Knob& k, juce::Rectangle<int> area);
+    void card (juce::Graphics&, juce::Rectangle<int> r, const juce::String& title, const juce::String& sub = {});
+
+    float plain (const char* id) const;
+    void setPlain (const char* id, float value);
+    void rnd (const char* id, float lo, float hi);
+
+    void rollSection (int section);
+    void kast();
+    void knuff();
+    void buildPresetMenu();
+    void loadPresetId (int id);
+    void stepPreset (int dir);
+    void savePreset();
+    void loadPresetFile();
+    void updateAccent();
+
+    SyraProcessor& proc;
+    SyraLookAndFeel lnf;
+    juce::Colour accent = SyraColours::acid;
+
+    std::vector<std::unique_ptr<Knob>> knobs;
+    Knob *kSyrahalt{}, *kSquelch{}, *kDubb{}, *kBrann{};
+    Knob *kVag{}, *kStam{}, *kSub{}, *kDetune{}, *kBredd{};
+    Knob *kCutoff{}, *kReso{}, *kEnv{}, *kDecay{}, *kDriv{};
+    Knob *kAccent{}, *kWow{}, *kSlide{};
+    Knob *kDist{}, *kDistGrad{}, *kDistTon{}, *kDelay{}, *kDelayFb{}, *kDelayTon{}, *kRum{}, *kRumStorlek{}, *kNiva{};
+    Knob *kLangd{}, *kSwing{}, *kGate{}, *kTransp{};
+
+    ScopeView scopeView;
+    PhStrip phStrip;
+    std::unique_ptr<FilterSelector> filterSel;
+    StepGrid grid;
+
+    Chip dubbelChip { "DUBBEL" }, seqChip { "SEKV" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dubbelAtt, seqAtt;
+    juce::ComboBox subOktBox, delayTidBox, presetBox, stilBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> subOktAtt, delayTidAtt;
+
+    PanelButton kastButton  { "KAST", PanelButton::Solid };
+    PanelButton knuffButton { "KNUFF", PanelButton::Outline };
+    PanelButton prevButton  { "<", PanelButton::Small }, nextButton { ">", PanelButton::Small };
+    PanelButton sparaButton { "SPARA", PanelButton::Small }, laddaButton { "LADDA", PanelButton::Small };
+    PanelButton muteraButton { "MUTERA", PanelButton::Small }, rensaButton { "RENSA", PanelButton::Small };
+    PanelButton vansterButton { "<<", PanelButton::Small }, hogerButton { ">>", PanelButton::Small };
+    DiceButton diceOsc, diceFilter, diceAccent, diceFx, diceMakro, diceSeq;
+
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::Array<juce::File> userFiles;
+    juce::TooltipWindow tooltipWindow { this, 600 };
+    juce::Random rng;
+    int lastPatternVersion = -1;
+    float lastPh = -1.f;
+    int lastFilter = -1;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SyraPanel)
+};
+
+//==============================================================================
+// Ramen runt panelen: SV | EN-knappen bygger om panelen på valt språk.
+class SyraEditor : public juce::AudioProcessorEditor
+{
+public:
+    explicit SyraEditor (SyraProcessor&);
+    ~SyraEditor() override;
+    void resized() override;
+    void paint (juce::Graphics& g) override { g.fillAll (SyraColours::bg); }
+
+private:
+    void byggPanel();
+
+    SyraProcessor& proc;
+    std::unique_ptr<SyraPanel> panel;
+    sprak::Knapp sprakKnapp;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SyraEditor)
+};

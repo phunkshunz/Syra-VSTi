@@ -1,0 +1,132 @@
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "dsp/SyraPresets.h"
+#include <array>
+#include <atomic>
+
+namespace ParamIDs
+{
+    // Oscillator / sub / dubbla röster
+    inline constexpr const char* vag       = "vag";
+    inline constexpr const char* stam      = "stam";
+    inline constexpr const char* sub       = "sub";
+    inline constexpr const char* subokt    = "subokt";
+    inline constexpr const char* dubbel    = "dubbel";
+    inline constexpr const char* detune    = "detune";
+    inline constexpr const char* bredd     = "bredd";
+    // Filter
+    inline constexpr const char* filtertyp = "filtertyp";
+    inline constexpr const char* cutoff    = "cutoff";
+    inline constexpr const char* reso      = "reso";
+    inline constexpr const char* envmod    = "envmod";
+    inline constexpr const char* decay     = "decay";
+    inline constexpr const char* driv      = "driv";
+    // Accent / slide
+    inline constexpr const char* accent    = "accent";
+    inline constexpr const char* wow       = "wow";
+    inline constexpr const char* slide     = "slide";
+    // Effekter
+    inline constexpr const char* dist      = "dist";
+    inline constexpr const char* distgrad  = "distgrad";
+    inline constexpr const char* distton   = "distton";
+    inline constexpr const char* delay     = "delay";
+    inline constexpr const char* delaytid  = "delaytid";
+    inline constexpr const char* delayfb   = "delayfb";
+    inline constexpr const char* delayton  = "delayton";
+    inline constexpr const char* rum       = "rum";
+    inline constexpr const char* rumstorlek= "rumstorlek";
+    // Makron
+    inline constexpr const char* syrahalt  = "syrahalt";
+    inline constexpr const char* squelch   = "squelch";
+    inline constexpr const char* dubb      = "dubb";
+    inline constexpr const char* brann     = "brann";
+    // Sekvenserare
+    inline constexpr const char* seqpa     = "seqpa";
+    inline constexpr const char* seqlangd  = "seqlangd";
+    inline constexpr const char* swing     = "swing";
+    inline constexpr const char* gate      = "gate";
+    inline constexpr const char* transp    = "transp";
+    // Ut
+    inline constexpr const char* niva      = "niva";
+}
+
+class SyraProcessor : public juce::AudioProcessor
+{
+public:
+    SyraProcessor();
+    ~SyraProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "SYRA"; }
+    bool acceptsMidi() const override  { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 3.0; }
+
+    int getNumPrograms() override;
+    int getCurrentProgram() override { return currentProgram; }
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    juce::AudioProcessorValueTreeState apvts;
+
+    // --- mönstret (GUI <-> ljudtråd) ---
+    syra::Pattern getPattern() const;
+    void setPattern (const syra::Pattern& p);
+    std::atomic<int> patternVersion { 0 };
+
+    // --- ljud ---
+    void loadSound (const syra::SyraSound& s);   // sätter parametrar + mönster
+    syra::SyraSound currentSound() const;
+
+    // --- användarpresets (delat MASKINHALLEN-format) ---
+    static juce::File userPresetFolder();
+    bool saveUserPreset (const juce::File& f);
+    bool loadUserPreset (const juce::File& f);
+    juce::String currentName;
+
+    // --- för panelen ---
+    static constexpr int kScopeSize = 4096;
+    std::array<float, kScopeSize> scope {};
+    std::atomic<int> scopeWrite { 0 };
+    std::atomic<int> currentStep { -1 };
+    std::atomic<int> rootKey { 36 };
+    std::atomic<int> currentBank { 0 };
+    std::atomic<bool> hostPlaying { false };
+    std::atomic<float> outLevel { 0.f };
+
+    int currentProgram = 0;
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    syra::SyraParams readParams() const;
+    float v (const char* id) const { return apvts.getRawParameterValue (id)->load(); }
+    void setParam (const char* id, float plainValue);
+
+    juce::ValueTree stateWithPattern();
+    void restoreFrom (const juce::ValueTree& tree);
+
+    syra::SyraEngine engine;
+    syra::SeqClock clock;
+    syra::Pattern pattern, audioPattern;
+    mutable juce::SpinLock patternLock;
+    std::vector<syra::SeqEvent> seqEvents;
+    struct Ev { int offset; int kind; int note; int vel; }; // kind: 1 on, 0 off, 2 alla av
+    std::vector<Ev> events;
+    std::vector<float> bufL, bufR;
+    double sr = 44100.0;
+    bool prevSeqOn = true;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SyraProcessor)
+};

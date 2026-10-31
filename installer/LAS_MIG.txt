@@ -1,0 +1,80 @@
+SYRA - MASKINHALLEN SPECIALUTGAVA / Phunkshunz AUDIO
+Acidmaskin: 303-karna med diodstegsfilter, sex egna filter, inbyggd
+16-stegs sekvenserare och pH-ratten SYRAHALT.
+
+INSTALLERA (Mac)
+1. Packa upp zip-filen.
+2. Hogerklicka pa "installera.command" och valj Oppna.
+   (Forsta gangen fragar macOS om du ar saker - valj Oppna.)
+3. Starta om Bitwig och skanna plugins.
+
+INSTALLERA (Windows)
+1. Packa upp zip-filen.
+2. Hogerklicka pa "installera.bat" och valj "Kor som administrator".
+3. Starta om din DAW och skanna plugins.
+
+INSTALLERA (Linux)
+1. Packa upp zip-filen.
+2. Kor ./installera-linux.sh (VST3 -> ~/.vst3, LV2 -> ~/.lv2).
+
+SNABBSTART
+- Lagg SYRA pa ett instrumentspar och tryck play i DAW:en.
+  Sekvenseraren foljer DAW:ens tempo.
+- Bladdra bland presets, eller tryck KAST tills nagot fastnar.
+  KNUFF ger varianter. STIL bestammer vilken genre KAST haller sig inom.
+- Vrid SYRAHALT: hela panelen byter farg som ett pH-papper.
+- Tryck en tangent pa MIDI-keyboardet for att transponera monstret.
+- Stang av SEKV for att spela SYRA som en vanlig synt med MIDI.
+  Overlappande toner = slide, hog velocity (100+) = accent.
+
+MAKRON
+SYRAHALT  pH 0-14. Lagt pH = surt: mer resonans, accent, wow och
+          dist. Hogt pH = basiskt: rundare, mer sub, delay och rum.
+          pH 7 = ren 303.
+SQUELCH   Oppnar filtret, mer envelope, resonans och wow.
+DUBB      Dubdelay, rum och sub pa en gang.
+BRANN     Pedaldist, filterdrive och bredare dubbla roster.
+
+OSCILLATOR
+VAG       Sagtand till fyrkant.
+STAM      +/- 12 halvtoner.
+SUB       Ren sinus 1 eller 2 oktaver ner. Foljer slide.
+DUBBEL    Tva roster med egna filter, isardragna i stereo.
+DETUNE    0-25 cent mellan rosterna.  BREDD  stereobredd.
+
+FILTER (sju sorters syra)
+DIOD      303-karnan. Diodstege, gummiaktig resonans.
+ETSA      Vass 24 dB-stege. Etsar fram overtonerna.
+FRATA     Diodstege som ats upp: resonansen viks till nya overtoner.
+KORROSION Kamfilter i aterkopplingen. Metalliskt, rostigt.
+ROTA      Sample-and-hold och bitrota. Lo-fi.
+LUT       Tva formanter som pratar med envelopet.
+OXID      Skrikande 12 dB med olinjar resonans.
+CUTOFF, RESO, ENV, DECAY, DRIV som vanligt.
+
+ACCENT
+ACCENT    Hur mycket accentsteg slar.
+WOW       Accenter i rad laddar upp filtret mer och mer.
+SLIDE     Hur lang tid glidet tar.
+
+EFFEKTER
+PEDALDIST Gitarrpedal: PEDAL (torrt/blott), GRAD, TON.
+DUBDELAY  Ping-pong med tejpmattnad: DELAY (torrt/blott), ATERK,
+          TON och tid i takt.
+RUM       Litet betongrum: RUM (torrt/blott), STORLEK.
+NIVA      Utvolym. Mjuk limiter forhindrar klipp.
+
+SEKVENSERARE
+Varje steg har TON (dra upp/ner eller scrolla), OKT (klicka: 0/+1/-1),
+PA, ACC och SLD (klicka, eller dra over flera steg).
+LANGD 1-16 steg, SWING, GATE, TRANSP.
+<< >> flyttar monstret, MUTERA andrar tre steg, RENSA nollstaller.
+Tarningen i varje sektion slumpar bara den sektionen.
+
+PRESETS
+120 stycken i 12 banker: SYRABAD, BETONGHALL, KALLARMINIMAL,
+KLIBBIGT GROOVE, DUBBKAMMARE, INDUSTRIROK, LUTBAD, FRATSAR,
+GUMMIBAS, METALLROST, RAVELAGER, PRATANDE SYRA.
+Egna presets sparas med SPARA i Dokument/Phunkshunz/SYRA Presets.
+
+SV | EN uppe till vanster byter sprak i alla MASKINHALLEN-maskiner.

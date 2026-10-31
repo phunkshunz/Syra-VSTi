@@ -1,3 +1,8 @@
 build/
+build-*/
+dist/
 wav/
+tests/engine_test
 .DS_Store
+*.user
+.vs/

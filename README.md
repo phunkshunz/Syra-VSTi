@@ -1,23 +1,23 @@
-# SYRA — Phunkshunz AUDIO / MASKINHALLEN
+# SYRA — Phunkshunz AUDIO / MASKINHALLEN SPECIALUTGÅVA
 
-Acidmaskin: 303-kärna med diodstegsfilter och sex egna filter. **Steg 1: DSP-motorn** (inget GUI än).
+Acidmaskin: 303-kärna med diodstegsfilter, sex egna filter, inbyggd 16-stegs sekvenserare, makron och pH-ratten **SYRAHALT**. Specialutgåva: egen giftgrön panel där accentfärgen följer pH-ratten som ett pH-papper.
+
+VST3 + AU (Mac, Universal), VST3 (Windows), VST3 + LV2 (Linux). Byggs i GitHub Actions — zip-filerna ligger som artefakter under **Actions → senaste körningen** (inga publika releaser, SYRA säljs via Payhip).
 
 ## Innehåll
-- `Source/dsp/SyraFilters.h` — filterbanken: **DIOD** (303-diodstege), **ETSA** (vass 24 dB-stege), **FRÄTA** (vikning + hårt mättad diodstege), **KORROSION** (stege med kamfilter i återkopplingen), **RÖTA** (sample-and-hold + bitröta), **LUT** (formantpar som "pratar" med envelopet), **OXID** (MS-20-aktigt skrik).
-- `Source/dsp/SyraFX.h` — PEDALDIST, DUBDELAY (ping-pong, tejpmättnad, wobbel), RUM (8-linjers FDN), decimering.
-- `Source/dsp/SyraEngine.h` — rösten: polyBLEP såg/fyrkant, accent med **wow** (upprepade accenter laddar upp filtret), **slide** via överlappande MIDI-toner, **sub** (1 eller 2 okt), **dubbla röster** (detune + stereobredd), och **SYRAHALT** pH-ratten.
-- `tools/render_demos.cpp` — renderar WAV-prov utan GUI.
+- `Source/dsp/` — ljudmotorn, ramverksfri C++17
+  - `SyraFilters.h` — **DIOD** (303), **ETSA**, **FRÄTA**, **KORROSION**, **RÖTA**, **LUT**, **OXID**
+  - `SyraFX.h` — PEDALDIST, DUBDELAY, RUM, decimering (4x översampling)
+  - `SyraEngine.h` — rösten: accent + wow, slide, sub, dubbla röster, SYRAHALT
+  - `SyraPattern.h` — 303-mönster, slump i stil, sekvenserarklocka (värdsynk, swing, gate, slide)
+  - `SyraPresets.h` — makron (SQUELCH, DUBB, BRÄNN) och 120 fabrikspresets i 12 banker
+- `Source/PluginProcessor.*` — JUCE-pluginet: parametrar, MIDI, sekvenserare, presets, egna presets (`.syra`, delat MASKINHALLEN-format)
+- `Source/PluginEditor.*` — panelen: skop, pH-remsa, makron, filterbrickor, stegsekvenserare, KAST/KNUFF, tärningar, SV|EN
+- `tests/engine_test.cpp` — körs i Actions före paketering
+- `tools/` — WAV-renderare för att lyssna utan DAW (`-DSYRA_TOOLS=ON`)
 
-Allt körs med 4x översampling. Motorn är header-only och ramverksoberoende — plugin-skalet i steg 2 anropar bara `prepare / setParams / noteOn / noteOff / process`.
-
-## SYRAHALT (pH 0–14)
-- **pH 7** = neutral 303.
-- **Lägre pH (surare)**: mer resonans, envelope, accent, wow, filterdrive och pedaldist.
-- **Högre pH (basiskt)**: rundare, lägre cutoff, längre decay, mer sub, mer dubdelay och rum.
-
-## Bygga och rendera
+## Bygga lokalt
 ```
-cmake -B build
-cmake --build build
-./build/syra_render wav
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
 ```

@@ -132,6 +132,13 @@ public:
 
     void setTempo(double bpm) { tempo = float(bpm); }
 
+    // Släpp alla toner (transport stoppad, sekvenserare av, MIDI panik)
+    void allNotesOff() { noteStack.clear(); gate = false; sliding = false; }
+
+    // För panelen: aktuell filterfrekvens och envelope
+    float currentEnv() const { return filterEnv; }
+    float currentAmp() const { return ampEnv; }
+
     // MIDI-logik som en 303: överlappande toner = slide (ingen ny envelope)
     void noteOn(int note, int velocity) {
         const bool acc = velocity >= 100;
