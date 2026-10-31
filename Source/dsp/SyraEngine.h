@@ -15,7 +15,7 @@ struct SyraParams {
     float waveform    = 0.0f;   // 0 = sågtand, 1 = fyrkant
     // Filter
     FilterType filterType = FilterType::Diod;
-    float cutoff      = 0.35f;
+    float cutoff      = 0.42f;
     float resonance   = 0.70f;
     float envMod      = 0.55f;
     float decay       = 0.35f;
@@ -25,7 +25,7 @@ struct SyraParams {
     float wow         = 0.50f;  // accent-"wow": upprepade accenter laddar upp filtret
     float slideTime   = 0.35f;
     // Sub
-    float subLevel    = 0.25f;
+    float subLevel    = 0.12f;
     int   subOctave   = 1;      // 1 eller 2 oktaver ner
     // Dubbla röster
     bool  doubleVoice = false;
@@ -52,7 +52,7 @@ struct SyraParams {
 // Effektiva värden efter pH-makrot
 struct EffectiveParams {
     float cutoff, resonance, envMod, decay, filterDrive, accent, wow, subLevel,
-          distMix, distAmount, delayMix, delayFeedback, roomMix;
+          distMix, distAmount, distTone, delayMix, delayFeedback, roomMix;
 };
 
 inline EffectiveParams applySyrahalt(const SyraParams& p) {
@@ -60,7 +60,7 @@ inline EffectiveParams applySyrahalt(const SyraParams& p) {
     const float acid = std::max(a, 0.f), base = std::max(-a, 0.f);
     auto c = [](float x) { return clampf(x, 0.f, 1.f); };
     EffectiveParams e;
-    e.cutoff      = c(p.cutoff + acid * 0.08f - base * 0.14f);
+    e.cutoff      = c(p.cutoff + acid * 0.16f - base * 0.14f);
     e.resonance   = c(p.resonance + acid * 0.25f - base * 0.40f);
     e.envMod      = c(p.envMod + acid * 0.35f - base * 0.30f);
     e.decay       = c(p.decay - acid * 0.10f + base * 0.30f);
@@ -70,6 +70,7 @@ inline EffectiveParams applySyrahalt(const SyraParams& p) {
     e.subLevel    = c(p.subLevel + base * 0.45f);
     e.distMix     = c(p.distMix + acid * acid * 0.65f);
     e.distAmount  = c(p.distAmount + acid * 0.40f);
+    e.distTone    = c(p.distTone + acid * 0.30f - base * 0.20f);
     e.delayMix    = c(p.delayMix + base * 0.18f);
     e.delayFeedback = clampf(p.delayFeedback + base * 0.22f, 0.f, 0.92f);
     e.roomMix     = c(p.roomMix + base * 0.12f);
@@ -204,7 +205,7 @@ public:
                 smCut += (e.cutoff - smCut) * smCoef;
                 smRes += (e.resonance - smRes) * smCoef;
 
-                float oct = std::log2(50.f) + smCut * 7.6f
+                float oct = std::log2(60.f) + smCut * 8.0f
                           + e.envMod * filterEnv * 5.0f
                           + accSig * 2.0f
                           + wowCap * e.wow * 2.8f
@@ -237,8 +238,8 @@ public:
                 }
                 L += sub; R += sub;
 
-                L = dist[0].process(L, e.distAmount, p.distTone, e.distMix);
-                R = dist[1].process(R, e.distAmount, p.distTone, e.distMix);
+                L = dist[0].process(L, e.distAmount, e.distTone, e.distMix);
+                R = dist[1].process(R, e.distAmount, e.distTone, e.distMix);
 
                 accL = dec[0].process(L);
                 accR = dec[1].process(R);
@@ -256,12 +257,20 @@ public:
             mixL += rL; mixR += rR;
 
             const float vol = p.volume * 1.2f;
-            outL[s] = ftanh(mixL * vol);
-            outR[s] = ftanh(mixR * vol);
+            outL[s] = softClip(mixL * vol);
+            outR[s] = softClip(mixR * vol);
         }
     }
 
 private:
+    // linjär upp till 0.8, mjuk knä ovanför (färgar inte normala nivåer)
+    static float softClip(float x) {
+        const float a = std::fabs(x);
+        if (a <= 0.8f) return x;
+        const float y = 0.8f + 0.2f * ftanh((a - 0.8f) / 0.2f);
+        return x < 0.f ? -y : y;
+    }
+
     void trigger(bool acc) {
         gate = true; ampAttack = true;
         accentNote = acc;

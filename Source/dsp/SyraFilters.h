@@ -92,7 +92,7 @@ struct DiodeLadder {
         s2.fb = s3.fbOut();
         s1.fb = s2.fbOut();
         const float sigma = SG1 * s1.fbOut() + SG2 * s2.fbOut() + SG3 * s3.fbOut() + s4.fbOut();
-        x *= 1.f + 0.35f * K;                         // passbandskompensation
+        x *= 1.f + 0.05f * K;   // lätt kompensation: en 303 ska tunnas ut av resonansen
         float u = (x - K * sigma) / (1.f + K * GAMMA);
         u = ftanh(sat * u) / sat;
         return s4.process(s3.process(s2.process(s1.process(u))));
@@ -111,7 +111,7 @@ struct MoogLadder {
         const float b = 1.f / (1.f + g);
         const float sig = (G * G * G * s[0] + G * G * s[1] + G * s[2] + s[3]) * b;
         const float G4 = G * G * G * G;
-        float u = (x * (1.f + 0.5f * k) - k * sig) / (1.f + k * G4);
+        float u = (x * (1.f + 0.15f * k) - k * sig) / (1.f + k * G4);
         u = ftanh(drive * u) / drive;
         for (int i = 0; i < 4; ++i) {
             const float v = (u - s[i]) * G;
@@ -184,12 +184,13 @@ public:
                 break;
             }
             case FilterType::Frata: {
-                // vikning + asymmetri före en hårt mättad diodstege
-                const float d = 1.f + drive * 5.f;
-                float f = std::sin(x * d * 1.3f) + 0.18f * x * x * d;
+                // diodstege som sedan "äts upp": vikning + asymmetri EFTER filtret,
+                // så resonansen viks till nya övertoner i stället för att kvävas
                 diode.setG(gDiod(fcHz));
-                y = diode.process(f, diodeK(reso, 16.6f), 3.f + drive * 7.f);
-                y = dc.process(ftanh(y * 2.4f)) * 0.9f;
+                float y0 = diode.process(x, diodeK(reso, 16.6f), 1.5f + drive * 2.f);
+                const float d = 2.f + drive * 5.f;
+                float f = std::sin(y0 * d) + 0.12f * y0 * y0 * d;
+                y = dc.process(ftanh(f * 1.3f)) * 0.75f;
                 break;
             }
             case FilterType::Korrosion: {

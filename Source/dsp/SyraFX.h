@@ -52,11 +52,11 @@ struct Decimator {
 // ---------------------------------------------------------------------------
 struct PedalDist {
     OnePoleHP hp; OnePoleLP tone, post;
-    float fs = 176400.f;
-    void prepare(float fsOS) { fs = fsOS; hp.setHz(110.f, fs); post.setHz(14000.f, fs); hp.reset(); tone.reset(); post.reset(); }
+    float fs = 176400.f, lastTone = -1.f;
+    void prepare(float fsOS) { fs = fsOS; hp.setHz(110.f, fs); post.setHz(16000.f, fs); lastTone = -1.f; hp.reset(); tone.reset(); post.reset(); }
     float process(float x, float amount, float toneP, float mix) {
         if (mix <= 0.0001f) return x;
-        tone.setHz(600.f * std::pow(2.f, toneP * 4.2f), fs);
+        if (toneP != lastTone) { lastTone = toneP; tone.setHz(1000.f * std::pow(2.f, toneP * 3.8f), fs); }
         const float gain = 1.f + 90.f * amount * amount;
         float p = hp.process(x) * gain;
         // asymmetrisk "kiseldiod": positiv halva klipper hårdare

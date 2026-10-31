@@ -47,23 +47,25 @@ struct Demo {
     std::vector<std::string> patterns; // en per takt, loopas
     int bars = 8;
     float bpm = 132.f;
-    int root = 33;
+    int root = 40;
     SyraParams base;
     std::function<void(float, SyraParams&)> automate; // t = 0..1 över hela provet
 };
 
 static void writeWav(const std::string& path, const std::vector<float>& L, const std::vector<float>& R, int sr) {
     std::ofstream f(path, std::ios::binary);
-    const uint32_t n = uint32_t(L.size()), dataBytes = n * 4;
+    const uint32_t n = uint32_t(L.size()), dataBytes = n * 6;
     auto w32 = [&](uint32_t v) { f.write((const char*)&v, 4); };
     auto w16 = [&](uint16_t v) { f.write((const char*)&v, 2); };
     f.write("RIFF", 4); w32(36 + dataBytes); f.write("WAVE", 4);
-    f.write("fmt ", 4); w32(16); w16(1); w16(2); w32(uint32_t(sr)); w32(uint32_t(sr * 4)); w16(4); w16(16);
+    f.write("fmt ", 4); w32(16); w16(1); w16(2); w32(uint32_t(sr)); w32(uint32_t(sr * 6)); w16(6); w16(24);
     f.write("data", 4); w32(dataBytes);
     for (uint32_t i = 0; i < n; ++i) {
-        int16_t a = int16_t(std::lround(clampf(L[i], -1.f, 1.f) * 32767.f));
-        int16_t b = int16_t(std::lround(clampf(R[i], -1.f, 1.f) * 32767.f));
-        f.write((const char*)&a, 2); f.write((const char*)&b, 2);
+        for (float v : { L[i], R[i] }) {
+            const int32_t q = int32_t(std::lround(double(clampf(v, -1.f, 1.f)) * 8388607.0));
+            const char b3[3] = { char(q & 0xff), char((q >> 8) & 0xff), char((q >> 16) & 0xff) };
+            f.write(b3, 3);
+        }
     }
 }
 
@@ -155,8 +157,8 @@ int main(int argc, char** argv) {
         Demo d; d.file = f.file; d.patterns = { f.pat }; d.bars = 8;
         d.base.filterType = f.t;
         d.base.resonance = 0.78f; d.base.envMod = 0.55f; d.base.decay = 0.3f;
-        d.base.roomMix = 0.12f; d.base.roomSize = 0.3f; d.base.subLevel = 0.2f;
-        d.automate = sweep(0.15f, 0.62f);
+        d.base.roomMix = 0.12f; d.base.roomSize = 0.3f; d.base.subLevel = 0.1f;
+        d.automate = sweep(0.25f, 0.72f);
         demos.push_back(d);
     }
 
@@ -168,14 +170,14 @@ int main(int argc, char** argv) {
         Demo d; d.file = phFiles[i]; d.patterns = { P_KLASSISK, P_KLASSISK, P_FRYGISK, P_KLASSISK };
         d.base.syrahaltPH = phs[i];
         d.base.roomMix = 0.1f;
-        d.automate = sweep(0.2f, 0.5f);
+        d.automate = sweep(0.3f, 0.62f);
         demos.push_back(d);
     }
 
     // --- 3. Accent-wow: 4 takter wow=0, sedan 4 takter wow=1 ---
     {
         Demo d; d.file = "20_accent_wow_av_sedan_pa.wav"; d.patterns = { P_KULSPRUTA };
-        d.base.cutoff = 0.25f; d.base.accent = 0.9f; d.base.resonance = 0.75f;
+        d.base.cutoff = 0.33f; d.base.accent = 0.9f; d.base.resonance = 0.75f;
         d.automate = [](float t, SyraParams& p) { p.wow = t < 0.5f ? 0.f : 1.f; };
         demos.push_back(d);
     }
@@ -187,10 +189,10 @@ int main(int argc, char** argv) {
         d.base.doubleVoice = true; d.base.detune = 0.4f; d.base.width = 0.9f;
         d.base.distMix = 0.55f; d.base.distAmount = 0.55f; d.base.distTone = 0.45f;
         d.base.delayMix = 0.3f; d.base.delayFeedback = 0.55f; d.base.delayBeats = 0.75f;
-        d.base.roomMix = 0.2f; d.base.roomSize = 0.45f; d.base.subLevel = 0.35f;
+        d.base.roomMix = 0.2f; d.base.roomSize = 0.45f; d.base.subLevel = 0.2f;
         d.base.syrahaltPH = 4.5f; d.base.wow = 0.8f;
         d.automate = [](float t, SyraParams& p) {
-            p.cutoff = 0.15f + 0.45f * (0.5f - 0.5f * std::cos(2.f * kPi * t * 2.f));
+            p.cutoff = 0.25f + 0.47f * (0.5f - 0.5f * std::cos(2.f * kPi * t * 2.f));
         };
         demos.push_back(d);
     }
@@ -202,7 +204,7 @@ int main(int argc, char** argv) {
         d.base.doubleVoice = true; d.base.detune = 0.3f;
         d.base.delayMix = 0.4f; d.base.delayFeedback = 0.6f; d.base.delayBeats = 0.75f;
         d.base.roomMix = 0.25f; d.base.roomSize = 0.6f; d.base.syrahaltPH = 12.f; d.base.slideTime = 0.6f;
-        d.automate = sweep(0.25f, 0.6f);
+        d.automate = sweep(0.33f, 0.68f);
         demos.push_back(d);
     }
     // --- 6. Slide + sub 2 okt ner, OXID ---
@@ -210,9 +212,9 @@ int main(int argc, char** argv) {
         Demo d; d.file = "32_slide_sub2okt_OXID.wav"; d.bars = 8;
         d.patterns = { "0S 12S 0S 7S 0A 12S 3S 0 0S 15AS 12S 0 10S 0AS 12S 0S" };
         d.base.filterType = FilterType::Oxid; d.base.slideTime = 0.55f;
-        d.base.subLevel = 0.6f; d.base.subOctave = 2; d.base.distMix = 0.3f;
+        d.base.subLevel = 0.4f; d.base.subOctave = 2; d.base.distMix = 0.3f;
         d.base.roomMix = 0.15f;
-        d.automate = sweep(0.2f, 0.55f);
+        d.automate = sweep(0.3f, 0.65f);
         demos.push_back(d);
     }
 
