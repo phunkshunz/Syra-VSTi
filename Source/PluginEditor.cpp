@@ -3,7 +3,7 @@
 
 using namespace SyraColours;
 
-static constexpr int kW = 1180, kH = 792;
+static constexpr int kW = 1100, kH = 676;   // kompakt (förut 1180 x 792)
 
 static juce::String u8 (const char* s) { return sprak::trU (s); }
 
@@ -463,6 +463,13 @@ SyraPanel::SyraPanel (SyraProcessor& p) : proc (p), scopeView (p), grid (p)
     kSquelch->slider.setTooltip (u8 ("Öppnar filtret och skruvar upp envelope, resonans och wow samtidigt."));
     kDubb->slider.setTooltip (u8 ("Dubdelay, rum och sub på en gång."));
     kBrann->slider.setTooltip (u8 ("Pedaldist, filterdrive och bredare dubbla röster."));
+    kAnalog = &addKnob (ParamIDs::analog, "ANALOG");
+    kAnalog->slider.setTooltip (u8 ("Varje SYRA är en egen maskin: små avvikelser i filter och decay, och tonhöjden driver lite. "
+                                    "Noll = exakt som en mjukvara. Högt = en gammal maskin som värmts upp."));
+    kvalBox.addItemList ({ "NORMAL 4x", juce::String::fromUTF8 ("HÖG 8x") }, 1);
+    kvalAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, ParamIDs::kvalitet, kvalBox);
+    kvalBox.setTooltip (u8 ("KVALITET: HÖG räknar ljudet i 8x takt. Renare diskant, drive och skrik, men dubbel CPU."));
+    addAndMakeVisible (kvalBox);
 
     // OSCILLATOR
     kVag    = &addKnob (ParamIDs::vag, "VÅG");
@@ -607,7 +614,7 @@ SyraPanel::~SyraPanel()
     setLookAndFeel (nullptr);
 }
 
-Knob& SyraPanel::addKnob (const char* paramId, const juce::String& text)
+Knob& SyraPanel::addKnob (const char* paramId, const char* text)
 {
     auto k = std::make_unique<Knob>();
     k->slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -616,7 +623,7 @@ Knob& SyraPanel::addKnob (const char* paramId, const juce::String& text)
     k->slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
     k->slider.setColour (juce::Slider::textBoxTextColourId, white);
     addAndMakeVisible (k->slider);
-    k->label.setText (u8 (text.toRawUTF8()), juce::dontSendNotification);
+    k->label.setText (u8 (text), juce::dontSendNotification);   // u8: texterna är UTF-8 (förut blev Å Ä Ö trasiga)
     k->label.setFont (syraFont (11.f, true, 0.1f));
     k->label.setJustificationType (juce::Justification::centred);
     k->label.setColour (juce::Label::textColourId, grey);
@@ -636,7 +643,7 @@ void SyraPanel::placeKnob (Knob& k, juce::Rectangle<int> area)
 }
 
 //==============================================================================
-void SyraPanel::card (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, const juce::String& sub)
+void SyraPanel::card (juce::Graphics& g, juce::Rectangle<int> r, const char* title, const char* sub)
 {
     const auto f = r.toFloat();
     g.setColour (SyraColours::card);
@@ -647,13 +654,13 @@ void SyraPanel::card (juce::Graphics& g, juce::Rectangle<int> r, const juce::Str
     g.fillRoundedRectangle (f.getX() + 14.f, f.getY() + 13.f, 3.f, 12.f, 1.5f);
     g.setFont (syraFont (13.f, true, 0.18f));
     g.setColour (white);
-    g.drawText (u8 (title.toRawUTF8()), r.getX() + 24, r.getY() + 9, 220, 20, juce::Justification::centredLeft);
-    if (sub.isNotEmpty())
+    g.drawText (u8 (title), r.getX() + 24, r.getY() + 9, 220, 20, juce::Justification::centredLeft);
+    if (sub != nullptr && *sub != 0)
     {
         g.setFont (syraFont (11.f, false));
         g.setColour (dim);
-        const int tw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (syraFont (13.f, true, 0.18f), u8 (title.toRawUTF8()))) + 34;
-        g.drawText (u8 (sub.toRawUTF8()), r.getX() + tw, r.getY() + 9, r.getWidth() - tw - 40, 20, juce::Justification::centredLeft);
+        const int tw = juce::roundToInt (juce::GlyphArrangement::getStringWidth (syraFont (13.f, true, 0.18f), u8 (title))) + 34;
+        g.drawText (u8 (sub), r.getX() + tw, r.getY() + 9, r.getWidth() - tw - 40, 20, juce::Justification::centredLeft);
     }
 }
 
@@ -682,7 +689,7 @@ void SyraPanel::paint (juce::Graphics& g)
     g.drawText ("SYRA", 24, 10, 120, 40, juce::Justification::centredLeft);
     g.setFont (syraFont (10.5f, true, 0.22f));
     g.setColour (grey);
-    g.drawText (u8 ("MASKINHALLEN · ACIDMASKIN"), 26, 46, 200, 14, juce::Justification::centredLeft);
+    g.drawText (u8 ("MASKINHALLEN · ACIDMASKIN"), 26, 46, 320, 14, juce::Justification::centredLeft);
 
     // SPECIALUTGÅVA-skylt
     {
@@ -696,95 +703,97 @@ void SyraPanel::paint (juce::Graphics& g)
     }
     g.setFont (syraFont (11.f, true, 0.15f));
     g.setColour (dim);
-    g.drawText (u8 ("STIL"), 896, 18, 34, 28, juce::Justification::centredRight);
+    g.drawText (u8 ("STIL"), 866, 16, 42, 28, juce::Justification::centredRight);
 
-    card (g, { 20, 72, 560, 244 }, "SKOP", "vågen efter allt");
-    card (g, { 592, 72, 568, 244 }, "MAKRON", "en ratt, många saker");
-    card (g, { 20, 326, 262, 224 }, "OSCILLATOR", "");
-    card (g, { 292, 326, 420, 224 }, "FILTER", "sju sorters syra");
-    card (g, { 722, 326, 170, 224 }, "ACCENT", "");
-    card (g, { 902, 326, 258, 224 }, "EFFEKTER", "");
-    card (g, { 20, 560, 1140, 220 }, "SEKVENSERARE", "16 steg · följer värdens takt");
+    card (g, { 14, 60, 400, 190 }, "SKOP", "vågen efter allt");
+    card (g, { 422, 60, 664, 190 }, "MAKRON", "en ratt, många saker");
+    card (g, { 14, 258, 232, 196 }, "OSCILLATOR", "");
+    card (g, { 254, 258, 392, 196 }, "FILTER", "sju sorters syra");
+    card (g, { 654, 258, 168, 196 }, "ACCENT", "");
+    card (g, { 830, 258, 256, 196 }, "EFFEKTER", "");
+    card (g, { 14, 462, 1072, 204 }, "SEKVENSERARE", "16 steg · följer värdens takt");
 
     // effektgruppernas namn
     g.setFont (syraFont (9.5f, true, 0.15f));
     g.setColour (dim);
-    g.drawText (u8 ("PEDALDIST"), 912, 352, 200, 12, juce::Justification::centredLeft);
-    g.drawText (u8 ("DUBDELAY"), 912, 416, 200, 12, juce::Justification::centredLeft);
-    g.drawText (u8 ("RUM · UT"), 912, 480, 200, 12, juce::Justification::centredLeft);
+    g.drawText (u8 ("PEDALDIST"), 840, 284, 200, 12, juce::Justification::centredLeft);
+    g.drawText (u8 ("DUBDELAY"), 840, 340, 200, 12, juce::Justification::centredLeft);
+    g.drawText (u8 ("RUM · UT"), 840, 396, 200, 12, juce::Justification::centredLeft);
 }
 
 void SyraPanel::resized()
 {
     // toppraden
-    prevButton.setBounds (352, 18, 28, 28);
-    presetBox.setBounds (384, 18, 300, 28);
-    nextButton.setBounds (688, 18, 28, 28);
-    sparaButton.setBounds (728, 18, 74, 28);
-    laddaButton.setBounds (806, 18, 74, 28);
-    stilBox.setBounds (934, 18, 226, 28);
+    prevButton.setBounds (346, 16, 26, 28);
+    presetBox.setBounds (376, 16, 214, 28);
+    nextButton.setBounds (594, 16, 26, 28);
+    sparaButton.setBounds (626, 16, 60, 28);
+    laddaButton.setBounds (690, 16, 60, 28);
+    kvalBox.setBounds (756, 16, 108, 28);
+    stilBox.setBounds (912, 16, 174, 28);
 
     // skop
-    scopeView.setBounds (32, 104, 536, 200);
+    scopeView.setBounds (24, 90, 380, 150);
 
-    // makron
-    placeKnob (*kSyrahalt, { 606, 100, 160, 150 });
-    phStrip.setBounds (614, 262, 144, 34);
-    placeKnob (*kSquelch, { 782, 128, 84, 96 });
-    placeKnob (*kDubb,    { 870, 128, 84, 96 });
-    placeKnob (*kBrann,   { 958, 128, 84, 96 });
-    kastButton.setBounds (1054, 120, 94, 58);
-    knuffButton.setBounds (1054, 188, 94, 40);
-    diceMakro.setBounds (1128, 80, 22, 22);
+    // makron: SYRAHALT stor, tre makron, ANALOG, och ROLL / NUDGE
+    placeKnob (*kSyrahalt, { 434, 84, 140, 128 });
+    phStrip.setBounds (440, 212, 128, 30);
+    placeKnob (*kSquelch, { 590, 104, 80, 92 });
+    placeKnob (*kDubb,    { 672, 104, 80, 92 });
+    placeKnob (*kBrann,   { 754, 104, 80, 92 });
+    placeKnob (*kAnalog,  { 852, 104, 80, 92 });
+    kastButton.setBounds (950, 100, 124, 52);
+    knuffButton.setBounds (950, 160, 124, 36);
+    diceMakro.setBounds (1056, 66, 22, 22);
 
     // oscillator
-    placeKnob (*kVag,    { 28, 356, 80, 84 });
-    placeKnob (*kStam,   { 108, 356, 80, 84 });
-    placeKnob (*kSub,    { 188, 356, 80, 84 });
-    placeKnob (*kDetune, { 28, 450, 80, 84 });
-    placeKnob (*kBredd,  { 108, 450, 80, 84 });
-    subOktBox.setBounds (192, 462, 78, 24);
-    dubbelChip.setBounds (192, 494, 78, 26);
-    diceOsc.setBounds (250, 334, 22, 22);
+    placeKnob (*kVag,    { 20, 284, 72, 78 });
+    placeKnob (*kStam,   { 92, 284, 72, 78 });
+    placeKnob (*kSub,    { 164, 284, 72, 78 });
+    placeKnob (*kDetune, { 20, 368, 72, 78 });
+    placeKnob (*kBredd,  { 92, 368, 72, 78 });
+    subOktBox.setBounds (166, 378, 72, 24);
+    dubbelChip.setBounds (166, 408, 72, 26);
+    diceOsc.setBounds (216, 264, 22, 22);
 
     // filter
-    filterSel->setBounds (304, 360, 396, 32);
+    filterSel->setBounds (264, 288, 372, 30);
     for (int i = 0; i < 5; ++i)
-        placeKnob (*std::array<Knob*, 5> { kCutoff, kReso, kEnv, kDecay, kDriv }[(size_t) i], { 304 + i * 79, 410, 79, 100 });
-    diceFilter.setBounds (680, 334, 22, 22);
+        placeKnob (*std::array<Knob*, 5> { kCutoff, kReso, kEnv, kDecay, kDriv }[(size_t) i], { 264 + i * 74, 336, 74, 96 });
+    diceFilter.setBounds (616, 264, 22, 22);
 
     // accent
-    placeKnob (*kAccent, { 730, 356, 77, 88 });
-    placeKnob (*kWow,    { 807, 356, 77, 88 });
-    placeKnob (*kSlide,  { 768, 450, 77, 88 });
-    diceAccent.setBounds (860, 334, 22, 22);
+    placeKnob (*kAccent, { 660, 284, 78, 80 });
+    placeKnob (*kWow,    { 738, 284, 78, 80 });
+    placeKnob (*kSlide,  { 700, 368, 78, 80 });
+    diceAccent.setBounds (792, 264, 22, 22);
 
     // effekter: tre rader små rattar
-    const int fx = 912, fw = 60;
-    placeKnob (*kDist,     { fx,          364, fw, 52 });
-    placeKnob (*kDistGrad, { fx + fw,     364, fw, 52 });
-    placeKnob (*kDistTon,  { fx + fw * 2, 364, fw, 52 });
-    placeKnob (*kDelay,    { fx,          428, fw, 52 });
-    placeKnob (*kDelayFb,  { fx + fw,     428, fw, 52 });
-    placeKnob (*kDelayTon, { fx + fw * 2, 428, fw, 52 });
-    delayTidBox.setBounds (fx + fw * 3 + 2, 440, 58, 24);
-    placeKnob (*kRum,        { fx,          492, fw, 52 });
-    placeKnob (*kRumStorlek, { fx + fw,     492, fw, 52 });
-    placeKnob (*kNiva,       { fx + fw * 3, 492, fw, 52 });
-    diceFx.setBounds (1128, 334, 22, 22);
+    const int fx = 840, fw = 58;
+    placeKnob (*kDist,     { fx,          296, fw, 44 });
+    placeKnob (*kDistGrad, { fx + fw,     296, fw, 44 });
+    placeKnob (*kDistTon,  { fx + fw * 2, 296, fw, 44 });
+    placeKnob (*kDelay,    { fx,          352, fw, 44 });
+    placeKnob (*kDelayFb,  { fx + fw,     352, fw, 44 });
+    placeKnob (*kDelayTon, { fx + fw * 2, 352, fw, 44 });
+    delayTidBox.setBounds (fx + fw * 3 + 2, 362, 58, 24);
+    placeKnob (*kRum,        { fx,          408, fw, 44 });
+    placeKnob (*kRumStorlek, { fx + fw,     408, fw, 44 });
+    placeKnob (*kNiva,       { fx + fw * 3, 408, fw, 44 });
+    diceFx.setBounds (1056, 264, 22, 22);
 
-    // sekvenserare
-    seqChip.setBounds (32, 596, 70, 26);
-    placeKnob (*kLangd,  { 32,  630, 64, 66 });
-    placeKnob (*kSwing,  { 98,  630, 64, 66 });
-    placeKnob (*kGate,   { 164, 630, 64, 66 });
-    placeKnob (*kTransp, { 230, 630, 64, 66 });
-    vansterButton.setBounds (32, 714, 40, 26);
-    hogerButton.setBounds (76, 714, 40, 26);
-    muteraButton.setBounds (120, 714, 86, 26);
-    rensaButton.setBounds (210, 714, 80, 26);
-    diceSeq.setBounds (1128, 568, 22, 22);
-    grid.setBounds (304, 590, 846, 180);
+    // sekvenserare: rattar och knappar till vänster, rutnätet till höger
+    seqChip.setBounds (24, 494, 64, 24);
+    placeKnob (*kLangd,  { 24,  520, 58, 62 });
+    placeKnob (*kSwing,  { 82,  520, 58, 62 });
+    placeKnob (*kGate,   { 140, 520, 58, 62 });
+    placeKnob (*kTransp, { 198, 520, 58, 62 });
+    vansterButton.setBounds (24, 600, 36, 26);
+    hogerButton.setBounds (64, 600, 36, 26);
+    muteraButton.setBounds (104, 600, 78, 26);
+    rensaButton.setBounds (186, 600, 70, 26);
+    diceSeq.setBounds (1056, 468, 22, 22);
+    grid.setBounds (270, 488, 806, 176);
 }
 
 //==============================================================================

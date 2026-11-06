@@ -157,9 +157,9 @@ public:
 
 private:
     void timerCallback() override;
-    Knob& addKnob (const char* paramId, const juce::String& text);
+    Knob& addKnob (const char* paramId, const char* text);
     void placeKnob (Knob& k, juce::Rectangle<int> area);
-    void card (juce::Graphics&, juce::Rectangle<int> r, const juce::String& title, const juce::String& sub = {});
+    void card (juce::Graphics&, juce::Rectangle<int> r, const char* title, const char* sub = "");
 
     float plain (const char* id) const;
     void setPlain (const char* id, float value);
@@ -180,7 +180,7 @@ private:
     juce::Colour accent = SyraColours::acid;
 
     std::vector<std::unique_ptr<Knob>> knobs;
-    Knob *kSyrahalt{}, *kSquelch{}, *kDubb{}, *kBrann{};
+    Knob *kSyrahalt{}, *kSquelch{}, *kDubb{}, *kBrann{}, *kAnalog{};
     Knob *kVag{}, *kStam{}, *kSub{}, *kDetune{}, *kBredd{};
     Knob *kCutoff{}, *kReso{}, *kEnv{}, *kDecay{}, *kDriv{};
     Knob *kAccent{}, *kWow{}, *kSlide{};
@@ -194,7 +194,8 @@ private:
 
     Chip dubbelChip { "DUBBEL" }, seqChip { "SEKV" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dubbelAtt, seqAtt;
-    juce::ComboBox subOktBox, delayTidBox, presetBox, stilBox;
+    juce::ComboBox subOktBox, delayTidBox, presetBox, stilBox, kvalBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> kvalAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> subOktAtt, delayTidAtt;
 
     PanelButton kastButton  { "KAST", PanelButton::Solid };
