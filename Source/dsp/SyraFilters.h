@@ -46,9 +46,11 @@ inline const char* filterName(FilterType t) {
 // ---------------------------------------------------------------------------
 struct DiodeStage {
     float alpha = 0, beta = 0, gamma = 1, delta = 0, epsilon = 0, a0 = 1, fb = 0, z1 = 0;
+    float nl = 0.f;   // mättning i steget (dioderna i en riktig stege böjer av ljudet i varje steg, inte bara i ingången)
     float fbOut() const { return beta * (z1 + fb * delta); }
     float process(float x) {
         x = x * gamma + fb + epsilon * fbOut();
+        if (nl > 0.f) x = ftanh(x * nl) / nl;
         const float v = (a0 * x - z1) * alpha;
         const float y = v + z1;
         z1 = flushDenorm(v + y);
@@ -94,7 +96,12 @@ struct DiodeLadder {
         const float sigma = SG1 * s1.fbOut() + SG2 * s2.fbOut() + SG3 * s3.fbOut() + s4.fbOut();
         x *= 1.f + 0.05f * K;   // lätt kompensation: en 303 ska tunnas ut av resonansen
         float u = (x - K * sigma) / (1.f + K * GAMMA);
-        u = ftanh(sat * u) / sat;
+        // ingången: lite osymmetrisk (transistorernas arbetspunkt), det ger jämna övertoner = fetare
+        constexpr float bias = 0.07f;
+        u = (ftanh(sat * (u + bias)) - ftanh(sat * bias)) / sat;
+        // stegen: mjukare mättning ju mer drive, så resonansen blir gummiaktig och aldrig glasartad
+        const float st = 0.28f + 0.12f * (sat - 1.f);
+        s1.nl = s2.nl = s3.nl = s4.nl = st;
         return s4.process(s3.process(s2.process(s1.process(u))));
     }
 };

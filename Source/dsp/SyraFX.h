@@ -1,5 +1,6 @@
 // SYRA — effekter: pedaldist, decimering, dubdelay, rum
 #pragma once
+#include <array>
 #include "SyraFilters.h"
 #include <vector>
 
@@ -37,14 +38,51 @@ struct Biquad {
 };
 
 // 6:e ordningens Butterworth före nedsampling
+// ---------------------------------------------------------------------------
+// DECIMATOR: 4x ner till vanlig takt. Polyfas-FIR, 144 tappar, Kaiser-fönster (~80 dB).
+// Allt över 0,55 x samplingsfrekvensen tas bort innan det kan vikas ner som falska toner.
+// (Förut: 6:e ordningens Butterworth, som bara dämpade ~10 dB strax ovanför Nyquist.)
+// push() varje översamplat sampel, out() en gång per vanligt sampel.
+// ---------------------------------------------------------------------------
 struct Decimator {
-    Biquad bq[3];
-    void prepare(float fsBase, float fsOS) {
-        const float fc = 0.45f * fsBase;
-        const float Qs[3] = { 0.5176f, 0.7071f, 1.9319f };
-        for (int i = 0; i < 3; ++i) { bq[i].setLP(fc, fsOS, Qs[i]); bq[i].reset(); }
+    static constexpr int kMaxTaps = 288;   // 36 per fas: 144 vid 4x, 288 vid 8x
+    int kTaps = 144;
+    static constexpr double kPiD = 3.14159265358979323846;   // (M_PI finns inte i MSVC)
+    std::array<float, kMaxTaps> h {};
+    std::array<float, kMaxTaps * 2> buf {};
+    int pos = 0;
+    static int clampTaps(int n) { return n < 36 ? 36 : (n > kMaxTaps ? kMaxTaps : n); }
+    static double bessel0(double x) {
+        double sum = 1, t = 1;
+        for (int k = 1; k < 30; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k)); sum += t; }
+        return sum;
     }
-    float process(float x) { return bq[2].process(bq[1].process(bq[0].process(x))); }
+    void prepare(float /*fsBase*/, float /*fsOS*/, int os = 4) {
+        kTaps = clampTaps(36 * os);
+        const double fc = 0.475 / os;   // mitt i övergången 0,40-0,55 av bastakten
+        const double beta = 7.86;
+        double sum = 0;
+        for (int i = 0; i < kTaps; ++i) {
+            const double m = i - (kTaps - 1) / 2.0;
+            const double sinc = m == 0 ? 2 * fc : std::sin(2 * kPiD * fc * m) / (kPiD * m);
+            const double r = 2.0 * i / (kTaps - 1) - 1.0;
+            const double w = bessel0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / bessel0(beta);
+            h[size_t(i)] = float(sinc * w); sum += sinc * w;
+        }
+        for (auto& x : h) x = float(x / sum);
+        buf.fill(0.f); pos = 0;
+    }
+    void push(float x) {
+        buf[size_t(pos)] = x; buf[size_t(pos + kTaps)] = x;   // dubbel buffert: ingen modulo i loopen
+        if (++pos >= kTaps) pos = 0;
+    }
+    float out() const {
+        const float* b = buf.data() + pos;   // äldst först
+        float acc = 0.f;
+        for (int i = 0; i < kTaps; ++i) acc += b[i] * h[size_t(kTaps - 1 - i)];
+        return acc;
+    }
+    void reset() { buf.fill(0.f); pos = 0; }
 };
 
 // ---------------------------------------------------------------------------
@@ -82,8 +120,11 @@ struct DubDelay {
         hpL.reset(); hpR.reset(); lpL.reset(); lpR.reset(); timeSmooth.z = 0.25f * fs;
     }
     float read(const std::vector<float>& b, float d) const {
+        // (förut kunde d bli negativt, kort eko + wobbel nedåt, och då lästes minne utanför bufferten)
+        d = clampf(d, 2.f, float(size - 3));
         float rp = float(pos) - d; while (rp < 0) rp += float(size);
-        const int i0 = int(rp); const float fr = rp - float(i0);
+        int i0 = int(rp); if (i0 >= size) i0 -= size;
+        const float fr = rp - std::floor(rp);
         return b[size_t(i0)] * (1.f - fr) + b[size_t((i0 + 1) % size)] * fr;
     }
     void process(float inL, float inR, float timeSec, float feedback, float toneP,

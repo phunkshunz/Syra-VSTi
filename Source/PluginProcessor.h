@@ -40,6 +40,9 @@ namespace ParamIDs
     inline constexpr const char* squelch   = "squelch";
     inline constexpr const char* dubb      = "dubb";
     inline constexpr const char* brann     = "brann";
+    // Ljudmodell
+    inline constexpr const char* analog    = "analog";
+    inline constexpr const char* kvalitet  = "kvalitet";
     // Sekvenserare
     inline constexpr const char* seqpa     = "seqpa";
     inline constexpr const char* seqlangd  = "seqlangd";
@@ -118,6 +121,8 @@ private:
     void restoreFrom (const juce::ValueTree& tree);
 
     syra::SyraEngine engine;
+    juce::uint32 unitSeed = 303;
+    std::atomic<juce::uint32> pendingUnit { 0 };
     syra::SeqClock clock;
     syra::Pattern pattern, audioPattern;
     mutable juce::SpinLock patternLock;

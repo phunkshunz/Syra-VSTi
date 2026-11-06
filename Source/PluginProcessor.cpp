@@ -69,6 +69,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout(
     unit (ParamIDs::dubb, "Dubb", 0.f);
     unit (ParamIDs::brann, u8 ("Bränn"), 0.f);
 
+    // LJUDMODELL: ANALOG = komponentavvikelser och drift, KVALITET = 4x eller 8x översampling
+    unit (ParamIDs::analog, "Analog", 0.4f);
+    choice (ParamIDs::kvalitet, "Kvalitet", { "NORMAL", u8 ("HÖG") }, 0);
+
     // SEKVENSERARE
     boolean (ParamIDs::seqpa, u8 ("Sekvenserare på"), true);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ParamIDs::seqlangd, 1 }, u8 ("Längd"), 1, 16, 16));
@@ -88,6 +92,10 @@ SyraProcessor::SyraProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "SYRA", createLayout())
 {
+    // ANALOG: varje ny SYRA är en egen maskin. Numret sparas i projektet, så samma maskin kommer tillbaka.
+    unitSeed = juce::Random::getSystemRandom().nextInt (0x7fffffff) | 1;
+    apvts.state.setProperty ("enhet", (int) unitSeed, nullptr);
+    pendingUnit.store (unitSeed);
     pattern = factoryPresets()[0].sound.pat;
     audioPattern = pattern;
     currentName = juce::String::fromUTF8 (factoryPresets()[0].name.c_str());
@@ -129,6 +137,7 @@ SyraParams SyraProcessor::readParams() const
     p.roomSize    = v (ParamIDs::rumstorlek);
     p.syrahaltPH  = v (ParamIDs::syrahalt);
     p.volume      = 0.8f * juce::Decibels::decibelsToGain (v (ParamIDs::niva));
+    p.analog      = v (ParamIDs::analog);
     applyMacros (p, v (ParamIDs::squelch), v (ParamIDs::dubb), v (ParamIDs::brann));
     return p;
 }
@@ -137,6 +146,8 @@ void SyraProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sr = sampleRate;
     engine.prepare (sampleRate);
+    engine.setUnit (unitSeed);
+    engine.setOversampling (juce::roundToInt (v (ParamIDs::kvalitet)) == 1 ? 8 : 4);
     engine.setParams (readParams());
     clock.reset();
     bufL.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.f);
@@ -165,6 +176,8 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     hostPlaying.store (playing);
 
     engine.setTempo (bpm);
+    if (const auto u = pendingUnit.exchange (0); u != 0) engine.setUnit (u);
+    engine.setOversampling (juce::roundToInt (v (ParamIDs::kvalitet)) == 1 ? 8 : 4);
     engine.setParams (readParams());
 
     {   // mönstret kopieras utan att ljudtråden kan låsas fast
@@ -381,6 +394,9 @@ juce::ValueTree SyraProcessor::stateWithPattern()
 
 void SyraProcessor::restoreFrom (const juce::ValueTree& tree)
 {
+    // projektets egen maskin (ANALOG) följer med, om den finns sparad
+    if (tree.hasProperty ("enhet"))
+        if (const auto u = (juce::uint32) (int) tree.getProperty ("enhet"); u != 0) { unitSeed = u; pendingUnit.store (u); }
     currentProgram = (int) tree.getProperty ("program", 0);
     currentBank.store ((int) tree.getProperty ("bank", 0));
     currentName = tree.getProperty ("namn", currentName).toString();
@@ -392,6 +408,7 @@ void SyraProcessor::restoreFrom (const juce::ValueTree& tree)
         pattern = p;
     }
     apvts.replaceState (tree);
+    apvts.state.setProperty ("enhet", (int) unitSeed, nullptr);   // presets har ingen egen maskin: behåll denna
     ++patternVersion;
 }
 

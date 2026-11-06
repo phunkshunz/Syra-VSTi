@@ -45,6 +45,8 @@ struct SyraParams {
     float roomSize    = 0.35f;
     // SYRAHALT – pH 0..14. 7 = neutral 303. Lägre = surare/argare, högre = basiskt/runt/dubbigt
     float syrahaltPH  = 7.0f;
+    // ANALOG: komponentavvikelser och drift. 0 = exakt som en mjukvara, 1 = en gammal maskin som värmts upp
+    float analog      = 0.4f;
     // Ut
     float volume      = 0.8f;
 };
@@ -77,7 +79,10 @@ inline EffectiveParams applySyrahalt(const SyraParams& p) {
     return e;
 }
 
-// Bandbegränsad oscillator (polyBLEP)
+// 303-oscillatorn (bandbegränsad med polyBLEP).
+// SÅGTANDEN laddas upp av en kondensator, så rampen är lite krökt (snabbare i början) i stället för rak.
+// FYRKANTEN görs i en 303 av sågtanden genom en transistor: mjuka, runda flanker och en pulsbredd som
+// inte är exakt 50 %. Båda modelleras här, och blandas kontinuerligt med WAVEFORM.
 struct Osc {
     float phase = 0.f;
     static float blep(float t, float dt) {
@@ -85,32 +90,72 @@ struct Osc {
         if (t > 1.f - dt) { t = (t - 1.f) / dt; return t * t + t + t + 1.f; }
         return 0.f;
     }
+    // krökt ramp 0..1 -> -1..1 (RC-uppladdning, c = krökning)
+    static float rc(float ph) {
+        constexpr float c = 1.1f;
+        static const float norm = 1.f / (1.f - std::exp(-c));
+        return 2.f * (1.f - std::exp(-c * ph)) * norm - 1.f;
+    }
     float process(float dt, float shape) {
-        const float saw = 2.f * phase - 1.f - blep(phase, dt);
-        float sq = (phase < 0.5f ? 1.f : -1.f) + blep(phase, dt);
-        float p2 = phase + 0.5f; if (p2 >= 1.f) p2 -= 1.f;
-        sq -= blep(p2, dt);
-        // 303-fyrkanten är inte perfekt: lite sågtand blandas in
-        const float y = saw * (1.f - shape) + (0.88f * sq + 0.12f * saw) * shape;
+        // SÅG: hoppet vid återställningen är 2 (från +1 till -1), samma som en vanlig såg
+        const float saw = rc(phase) - blep(phase, dt);
+        float y = saw;
+        if (shape > 0.001f) {
+            // FYRKANT: sågen genom en mjuk transistorkurva, lite förskjuten (pulsbredd ~ 45 %)
+            constexpr float k = 3.6f, off = 0.12f;
+            static const float tk = ftanh(k * (1.f - off)), bk = ftanh(k * (-1.f - off));
+            static const float sc = 2.f / (tk - bk), mid = 0.5f * (tk + bk);
+            const float raw = rc(phase);
+            float sq = (ftanh(k * (raw - off)) - mid) * sc;
+            sq -= blep(phase, dt);   // hoppet vid återställningen är också 2 efter normeringen
+            y = saw * (1.f - shape) + sq * shape;
+        }
         phase += dt; if (phase >= 1.f) phase -= 1.f;
         return y;
     }
 };
 
+// ANALOG: långsam slumpvandring (för drift i tonhöjd och filter), utjämnat brus runt 0,2-0,5 Hz
+struct Drift {
+    uint32_t s = 1;
+    float v = 0.f, target = 0.f, count = 0.f;
+    float next() { s = s * 1664525u + 1013904223u; return float(s >> 8) * (1.f / 8388608.f) - 1.f; }
+    // anropas en gång per vanligt sampel
+    float tick(float fs) {
+        if ((count -= 1.f) <= 0.f) { count = fs * (0.6f + 0.6f * (0.5f + 0.5f * next())); target = next(); }
+        v += (target - v) * (1.f / (fs * 0.8f));
+        return v;
+    }
+};
+
 class SyraEngine {
 public:
-    static constexpr int kOS = 4;
+    // KVALITET: 4x (NORMAL) eller 8x (HÖG) översampling. 8x ger ~6 dB renare diskant och drive men dubbel CPU.
+    int osN = 4;
+    void setOversampling(int n) {
+        n = n >= 8 ? 8 : 4;
+        if (n == osN) return;
+        osN = n;
+        // bara delarna som går i översamplad takt: inget minne allokeras, så det går att byta under uppspelning
+        fsOS = fs * float(osN);
+        for (auto& f : filt) f.prepare(fsOS);
+        for (auto& d : dist) d.prepare(fsOS);
+        for (auto& d : dec) d.prepare(fs, fsOS, osN);
+        for (auto& h : inHP) { h.setHz(35.f, fsOS); h.reset(); }
+        smCut = -1.f; smRes = -1.f;
+    }
 
     void prepare(double sampleRate) {
         fs = float(sampleRate);
-        fsOS = fs * kOS;
+        fsOS = fs * float(osN);
         for (auto& f : filt) f.prepare(fsOS);
         for (auto& d : dist) d.prepare(fsOS);
-        for (auto& d : dec) d.prepare(fs, fsOS);
+        for (auto& d : dec) d.prepare(fs, fsOS, osN);
         delay.prepare(fs);
         room.prepare(fs);
         for (auto& h : inHP) { h.setHz(35.f, fsOS); h.reset(); }
         for (auto& d : outDC) d.reset();
+        setUnitSeed(unitSeed);
         std::mt19937 rng(303);
         std::uniform_real_distribution<float> u(0.f, 1.f);
         osc[0].phase = u(rng); osc[1].phase = u(rng);
@@ -131,6 +176,14 @@ public:
     const SyraParams& params() const { return p; }
 
     void setTempo(double bpm) { tempo = float(bpm); }
+
+    // ANALOG: varje SYRA får sina egna komponentvärden. Samma seed = samma maskin.
+    void setUnitSeed(uint32_t seed) {
+        std::mt19937 rng(seed);
+        std::uniform_real_distribution<float> u(-1.f, 1.f);
+        for (auto& t : tol) t = u(rng);
+        for (int i = 0; i < 3; ++i) drift[i].s = seed * 2654435761u + uint32_t(i) * 97u + 1u;
+    }
 
     // Släpp alla toner (transport stoppad, sekvenserare av, MIDI panik)
     void allNotesOff() { noteStack.clear(); gate = false; sliding = false; }
@@ -168,7 +221,7 @@ public:
         const float invOS = 1.f / fsOS;
 
         // envelopetider (per OS-sampel)
-        const float decaySec = 0.16f * std::pow(16.f, e.decay);             // ~0.16..2.6 s
+        const float decaySec = 0.16f * std::pow(16.f, e.decay) * (1.f + 0.08f * clampf(p.analog, 0.f, 1.f) * tol[2]);   // ~0.16..2.6 s
         const float accDecaySec = 0.18f + 0.06f * e.decay;
         const float envCoef = std::exp(-invOS / (accentNote ? accDecaySec : decaySec));
         const float ampDecayCoef = std::exp(-invOS / 1.6f);
@@ -189,9 +242,15 @@ public:
         const float delaySec = (60.f / std::max(40.f, tempo)) * p.delayBeats;
         room.setSize(p.roomSize);
 
+        const float an = clampf(p.analog, 0.f, 1.f);
+        const float tolCut = 1.f + 0.05f * an * tol[0], tolRes = 0.035f * an * tol[1];
         for (int s = 0; s < n; ++s) {
             float accL = 0.f, accR = 0.f;
-            for (int os = 0; os < kOS; ++os) {
+            // ANALOG: tonhöjden och filtret driver långsamt (±4 cent, ±3 %), olika för varje maskin
+            const float dP = drift[0].tick(fs), dF = drift[1].tick(fs), dB = drift[2].tick(fs);
+            const float driftRatio = std::exp2((an * 4.f * dP + an * notePitchOff) / 1200.f);
+            const float driftCut = tolCut * (1.f + 0.03f * an * dF);
+            for (int os = 0; os < osN; ++os) {
                 // ---- modulering ----
                 if (sliding) curPitch += (targetPitch - curPitch) * slideCoef;
                 filterEnv *= envCoef;
@@ -217,13 +276,13 @@ public:
                           + accSig * 2.0f
                           + wowCap * e.wow * 2.8f
                           + (pitch - 48.f) / 12.f * 0.2f;
-                const float fcBase = std::exp2(oct);
-                const float res = clampf(smRes + accSig * 0.08f, 0.f, 0.995f);
+                const float fcBase = std::exp2(oct) * driftCut;
+                const float res = clampf(smRes + accSig * 0.08f + tolRes, 0.f, 0.995f);
                 const float ampAcc = 1.f + (accentNote ? e.accent * 1.1f * filterEnv : 0.f);
 
                 float vOut[2] = { 0.f, 0.f };
                 for (int v = 0; v < nVoices; ++v) {
-                    const float fr = f0 * (v == 0 ? detRatioA : detRatioB);
+                    const float fr = f0 * driftRatio * (v == 0 ? detRatioA : detRatioB * (1.f + 0.0015f * an * dB));
                     const float dt = std::min(fr * invOS, 0.45f);
                     float x = osc[v].process(dt, p.waveform);
                     x = inHP[v].process(x);
@@ -248,10 +307,11 @@ public:
                 L = dist[0].process(L, e.distAmount, e.distTone, e.distMix);
                 R = dist[1].process(R, e.distAmount, e.distTone, e.distMix);
 
-                accL = dec[0].process(L);
-                accR = dec[1].process(R);
+                dec[0].push(L);
+                dec[1].push(R);
             }
 
+            accL = dec[0].out(); accR = dec[1].out();
             float dryL = outDC[0].process(accL), dryR = outDC[1].process(accR);
 
             float dlL = 0.f, dlR = 0.f;
@@ -280,6 +340,9 @@ private:
 
     void trigger(bool acc) {
         gate = true; ampAttack = true;
+        // ANALOG: varje ny ton landar en aning olika (±1,5 cent), som en riktig CV-krets
+        noteRng = noteRng * 1664525u + 1013904223u;
+        notePitchOff = (float(noteRng >> 8) * (1.f / 8388608.f) - 1.f) * 1.5f;
         accentNote = acc;
         filterEnv = 1.f;
         if (acc) {
@@ -306,6 +369,13 @@ private:
     float curPitch = 45.f, targetPitch = 45.f;
     float filterEnv = 0.f, ampEnv = 0.f, wowCap = 0.f, subPhase = 0.f;
     float smCut = -1.f, smRes = -1.f;
+    // ANALOG
+    uint32_t unitSeed = 303, noteRng = 12345;
+    std::array<float, 4> tol {};
+    Drift drift[3];
+    float notePitchOff = 0.f;
+public:
+    void setUnit(uint32_t seed) { unitSeed = seed; setUnitSeed(seed); }
 };
 
 } // namespace syra
