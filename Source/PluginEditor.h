@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "Sprak.h"
+#include "Licens.h"
 
 //==============================================================================
 // MASKINHALLEN-grafit. Accentfärgen följer SYRAHALT som ett pH-papper.
@@ -292,6 +293,7 @@ private:
     SyraProcessor& proc;
     std::unique_ptr<SyraPanel> panel;
     sprak::Knapp sprakKnapp;
+    licens::Ruta licensRuta;   // ber om nyckeln tills maskinen är upplåst
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SyraEditor)
 };

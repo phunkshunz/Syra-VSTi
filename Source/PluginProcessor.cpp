@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Licens.h"
 
 using namespace syra;
 
@@ -152,6 +153,11 @@ SyraProcessor::SyraProcessor()
     audioPattern = pattern;
     currentName = juce::String::fromUTF8 (factoryPresets()[0].name.c_str());
     regenModules (303);
+#if SYRA_TEST_UNLOCKED
+    licens::upplast().store (true);
+#else
+    licens::kontrollera();   // finns en giltig nyckel (eller bundle-nyckel) på datorn?
+#endif
 }
 
 //==============================================================================
@@ -286,6 +292,8 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     if (n <= 0) return;
+    // licensen: tyst tills maskinen är upplåst med en nyckel
+    if (! licens::upplast().load (std::memory_order_relaxed)) { buffer.clear(); midi.clear(); return; }
     if ((int) bufL.size() < n) { bufL.resize ((size_t) n); bufR.resize ((size_t) n); }
 
     double bpm = 125.0, ppq = 0.0;
@@ -549,8 +557,7 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     }
     scopeWrite.store (w, std::memory_order_release);
     outLevel.store (juce::jmax (pk, outLevel.load() * 0.9f));
-
-    midi.clear();
+    // (midi innehåller nu MIDI UT, eller är tom)
 }
 
 //==============================================================================

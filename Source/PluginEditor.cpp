@@ -1300,6 +1300,7 @@ SyraEditor::SyraEditor (SyraProcessor& p) : AudioProcessorEditor (&p), proc (p)
         juce::MessageManager::callAsync ([self] { if (self != nullptr) self->byggPanel(); });
     };
     addAndMakeVisible (sprakKnapp);
+    addChildComponent (licensRuta);
     setSize (kW, kH);
 }
 
@@ -1313,6 +1314,8 @@ void SyraEditor::byggPanel()
     addAndMakeVisible (*panel);
     sprakKnapp.toFront (false);
     sprakKnapp.repaint();
+    licensRuta.texter();
+    licensRuta.toFront (false);
     if (getWidth() > 0) resized();
 }
 
@@ -1320,4 +1323,6 @@ void SyraEditor::resized()
 {
     if (panel != nullptr) panel->setBounds (getLocalBounds());
     sprakKnapp.setBounds (150, 26, 38, 14);
+    licensRuta.setBounds (getLocalBounds());
+    licensRuta.toFront (false);
 }
