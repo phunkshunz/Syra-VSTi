@@ -466,6 +466,9 @@ SyraPanel::SyraPanel (SyraProcessor& p) : proc (p), scopeView (p), grid (p)
     kAnalog = &addKnob (ParamIDs::analog, "ANALOG");
     kAnalog->slider.setTooltip (u8 ("Varje SYRA är en egen maskin: små avvikelser i filter och decay, och tonhöjden driver lite. "
                                     "Noll = exakt som en mjukvara. Högt = en gammal maskin som värmts upp."));
+    kAlder = &addKnob (ParamIDs::alder, "ÅLDER");
+    kAlder->slider.setTooltip (u8 ("Åldrade delar: VCA:n läcker mellan tonerna, accenten laddar trögare, resonansen orkar inte hela vägen, "
+                                   "toner och filter landar lite fel och det brummar och susar. Noll = nyköpt. Högt = hittad i en källare."));
     kvalBox.addItemList ({ "NORMAL 4x", juce::String::fromUTF8 ("HÖG 8x") }, 1);
     kvalAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, ParamIDs::kvalitet, kvalBox);
     kvalBox.setTooltip (u8 ("KVALITET: HÖG räknar ljudet i 8x takt. Renare diskant, drive och skrik, men dubbel CPU."));
@@ -796,12 +799,13 @@ void SyraPanel::resized()
     // makron: SYRAHALT stor, tre makron, ANALOG, och ROLL / NUDGE
     placeKnob (*kSyrahalt, { 434, 84, 140, 128 });
     phStrip.setBounds (440, 212, 128, 30);
-    placeKnob (*kSquelch, { 590, 104, 80, 92 });
-    placeKnob (*kDubb,    { 672, 104, 80, 92 });
-    placeKnob (*kBrann,   { 754, 104, 80, 92 });
-    placeKnob (*kAnalog,  { 852, 104, 80, 92 });
-    kastButton.setBounds (950, 100, 124, 52);
-    knuffButton.setBounds (950, 160, 124, 36);
+    placeKnob (*kSquelch, { 584, 104, 72, 92 });
+    placeKnob (*kDubb,    { 656, 104, 72, 92 });
+    placeKnob (*kBrann,   { 728, 104, 72, 92 });
+    placeKnob (*kAnalog,  { 806, 104, 72, 92 });
+    placeKnob (*kAlder,   { 878, 104, 72, 92 });
+    kastButton.setBounds (960, 100, 114, 52);
+    knuffButton.setBounds (960, 160, 114, 36);
     diceMakro.setBounds (1056, 66, 22, 22);
 
     // oscillator

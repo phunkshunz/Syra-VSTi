@@ -83,6 +83,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout(
 
     // LJUDMODELL: ANALOG = komponentavvikelser och drift, KVALITET = 4x eller 8x översampling
     unit (ParamIDs::analog, "Analog", 0.4f);
+    unit (ParamIDs::alder, u8 ("Ålder"), 0.f);
     choice (ParamIDs::kvalitet, "Kvalitet", { "NORMAL", u8 ("HÖG") }, 0);
 
     // SEKVENSERARE
@@ -221,6 +222,7 @@ SyraParams SyraProcessor::readParams() const
     p.syrahaltPH  = v (ParamIDs::syrahalt);
     p.volume      = 0.8f * juce::Decibels::decibelsToGain (v (ParamIDs::niva));
     p.analog      = v (ParamIDs::analog);
+    p.age         = v (ParamIDs::alder);
     applyMacros (p, v (ParamIDs::squelch), v (ParamIDs::dubb), v (ParamIDs::brann));
     return p;
 }

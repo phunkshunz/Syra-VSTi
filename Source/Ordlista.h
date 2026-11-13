@@ -115,6 +115,9 @@ inline constexpr Par kOrdlista[] =
     { "Skrikande 12 dB med olinjär resonans.", "Screaming 12 dB with non-linear resonance." },
     // SYRA 2: VÄVEN (modulnamnen SÅR, BETSEL och LAKE är egennamn)
     { "VÄVEN", "THE WEAVE" },
+    { "ÅLDER", "AGE" },
+    { "Åldrade delar: VCA:n läcker mellan tonerna, accenten laddar trögare, resonansen orkar inte hela vägen, toner och filter landar lite fel och det brummar och susar. Noll = nyköpt. Högt = hittad i en källare.",
+      "Aged parts: the VCA leaks between notes, the accent charges slower, the resonance can't quite reach the top, notes and filter land slightly off, and it hums and hisses. Zero = brand new. High = found in a basement." },
     { "tre slingor som flätas och löses upp i varandra", "three loops that braid and dissolve into each other" },
     { "SÅR = HUVUDRÖSTEN", "SÅR = THE MAIN VOICE" },
     { "SEKVENS", "SEQUENCE" },

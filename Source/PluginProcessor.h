@@ -44,6 +44,7 @@ namespace ParamIDs
     // Ljudmodell
     inline constexpr const char* analog    = "analog";
     inline constexpr const char* kvalitet  = "kvalitet";
+    inline constexpr const char* alder     = "alder";
     // Sekvenserare
     inline constexpr const char* seqpa     = "seqpa";
     inline constexpr const char* seqlangd  = "seqlangd";

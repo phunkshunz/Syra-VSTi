@@ -193,7 +193,7 @@ private:
     juce::Colour accent = SyraColours::acid;
 
     std::vector<std::unique_ptr<Knob>> knobs;
-    Knob *kSyrahalt{}, *kSquelch{}, *kDubb{}, *kBrann{}, *kAnalog{};
+    Knob *kSyrahalt{}, *kSquelch{}, *kDubb{}, *kBrann{}, *kAnalog{}, *kAlder{};
     Knob *kVag{}, *kStam{}, *kSub{}, *kDetune{}, *kBredd{};
     Knob *kCutoff{}, *kReso{}, *kEnv{}, *kDecay{}, *kDriv{};
     Knob *kAccent{}, *kWow{}, *kSlide{};

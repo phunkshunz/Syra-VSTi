@@ -47,6 +47,9 @@ struct SyraParams {
     float syrahaltPH  = 7.0f;
     // ANALOG: komponentavvikelser och drift. 0 = exakt som en mjukvara, 1 = en gammal maskin som värmts upp
     float analog      = 0.4f;
+    // ÅLDER: åldrade delar. Torkade kondensatorer, läckande VCA, brum och sus, sämre resonans,
+    // tröga grindar och toner som landar fel. 0 = nyköpt, 1 = hittad i en källare efter 40 år
+    float age         = 0.0f;
     // Ut
     float volume      = 0.8f;
 };
@@ -164,7 +167,7 @@ public:
 
     void reset() {
         noteStack.clear(); gate = false;
-        filterEnv = 0; ampEnv = 0; wowCap = 0; accentNote = false;
+        filterEnv = 0; ampEnv = 0; wowCap = 0; accentNote = false; accCharge = 0; megRise = false;
         smCut = -1.f; smRes = -1.f;
     }
 
@@ -225,7 +228,7 @@ public:
         const float accDecaySec = 0.18f + 0.06f * e.decay;
         const float envCoef = std::exp(-invOS / (accentNote ? accDecaySec : decaySec));
         const float ampDecayCoef = std::exp(-invOS / 1.6f);
-        const float ampAtk = 1.f - std::exp(-invOS / 0.0025f);
+        const float ampAtk = 1.f - std::exp(-invOS / (0.0025f + 0.006f * clampf(p.age, 0.f, 1.f)));
         const float ampRel = 1.f - std::exp(-invOS / 0.007f);
         const float slideCoef = 1.f - std::exp(-invOS / (0.012f + p.slideTime * 0.16f));
         const float wowUp = 1.f - std::exp(-invOS / 0.03f);
@@ -243,7 +246,17 @@ public:
         room.setSize(p.roomSize);
 
         const float an = clampf(p.analog, 0.f, 1.f);
-        const float tolCut = 1.f + 0.05f * an * tol[0], tolRes = 0.035f * an * tol[1];
+        const float ag = clampf(p.age, 0.f, 1.f);
+        const float tolCut = 1.f + (0.05f * an + 0.10f * ag) * tol[0], tolRes = (0.035f * an + 0.05f * ag) * tol[1];
+        // VCA-läckage: en 303:s VCA stänger aldrig helt, oscillatorn hörs svagt genom filtret mellan tonerna
+        const float leak = 0.0006f * an + 0.010f * ag * ag + 0.002f * ag;
+        // ACCENTLADDNING: accenten laddar en kondensator (några ms), så toppen rundas och sväller i stället för att slå
+        const float accChargeUp = 1.f - std::exp(-invOS / (0.0016f + 0.004f * ag));
+        // MEG-attack: filterenvelopen har en kort stigtid (torkade kondensatorer = trögare)
+        const float megAtk = 1.f - std::exp(-invOS / (0.0007f + 0.004f * ag * ag));
+        const float leakFall = std::exp(-invOS / 1.8f);   // läckaget dör ut när ingen spelar (ingen evig drön i DAW:en)
+        const float hiss = 0.0022f * ag * ag;
+        const float hum = 0.0016f * ag * ag;
         for (int s = 0; s < n; ++s) {
             float accL = 0.f, accR = 0.f;
             // ANALOG: tonhöjden och filtret driver långsamt (±4 cent, ±3 %), olika för varje maskin
@@ -253,13 +266,17 @@ public:
             for (int os = 0; os < osN; ++os) {
                 // ---- modulering ----
                 if (sliding) curPitch += (targetPitch - curPitch) * slideCoef;
-                filterEnv *= envCoef;
+                if (megRise) { filterEnv += (1.f - filterEnv) * megAtk; if (filterEnv > 0.995f) megRise = false; }
+                else filterEnv *= envCoef;
                 if (gate) {
                     if (ampAttack) { ampEnv += (1.f - ampEnv) * ampAtk; if (ampEnv > 0.98f) ampAttack = false; }
                     else ampEnv *= ampDecayCoef;
                 } else ampEnv -= ampEnv * ampRel;
 
-                const float accSig = accentNote ? filterEnv * e.accent : 0.f;
+                const float accRaw = accentNote ? filterEnv * e.accent : 0.f;
+                accCharge += (accRaw - accCharge) * (accRaw > accCharge ? accChargeUp : 1.f);
+                accCharge = flushDenorm(accCharge);
+                const float accSig = accCharge;
                 wowCap += (accSig - wowCap) * (accSig > wowCap ? wowUp : wowDown);
                 wowCap = flushDenorm(wowCap);
 
@@ -277,8 +294,12 @@ public:
                           + wowCap * e.wow * 2.8f
                           + (pitch - 48.f) / 12.f * 0.2f;
                 const float fcBase = std::exp2(oct) * driftCut;
-                const float res = clampf(smRes + accSig * 0.08f + tolRes, 0.f, 0.995f);
-                const float ampAcc = 1.f + (accentNote ? e.accent * 1.1f * filterEnv : 0.f);
+                // ÅLDER: resonansen orkar inte riktigt hela vägen, och fladdrar lite på toppen
+                const float resAge = ag * (0.10f + 0.04f * dB) * smRes * smRes;
+                const float res = clampf(smRes + accSig * 0.08f + tolRes - resAge, 0.f, 0.995f);
+                const float ampAcc = 1.f + (accentNote ? e.accent * 1.1f * (0.35f * filterEnv + 0.65f * accCharge) : 0.f);
+                leakEnv = gate ? 1.f : leakEnv * leakFall;
+                const float vca = ampEnv * ampAcc + leak * leakEnv;
 
                 float vOut[2] = { 0.f, 0.f };
                 for (int v = 0; v < nVoices; ++v) {
@@ -286,8 +307,8 @@ public:
                     const float dt = std::min(fr * invOS, 0.45f);
                     float x = osc[v].process(dt, p.waveform);
                     x = inHP[v].process(x);
-                    const float fc = fcBase * (v == 0 ? 1.f : 1.035f);
-                    vOut[v] = filt[v].process(x * 0.9f, fc, res, e.filterDrive, filterEnv) * ampEnv * ampAcc;
+                    const float fc = fcBase * noteCutOff * (v == 0 ? 1.f : 1.035f);
+                    vOut[v] = filt[v].process(x * 0.9f, fc, res, e.filterDrive, filterEnv) * vca;
                 }
 
                 // sub följer röst A:s tonhöjd (inkl. slide), ren sinus med lite värme
@@ -303,6 +324,14 @@ public:
                     R = (vOut[1] * a + vOut[0] * b) * 1.15f;
                 }
                 L += sub; R += sub;
+                if (ag > 0.001f && leakEnv > 0.0005f) {
+                    // sus från gamla transistorer och brum från en trött nätdel (50 Hz och övertoner)
+                    noiseRng = noiseRng * 1664525u + 1013904223u;
+                    const float nz = (float(noiseRng >> 8) * (1.f / 8388608.f) - 1.f) * hiss;
+                    humPhase += 50.f * invOS; if (humPhase >= 1.f) humPhase -= 1.f;
+                    const float hm = hum * (std::sin(2.f * kPi * humPhase) + 0.45f * std::sin(6.f * kPi * humPhase) + 0.2f * std::sin(10.f * kPi * humPhase));
+                    L += (nz + hm) * leakEnv; R += (nz * 0.9f + hm) * leakEnv;
+                }
 
                 L = dist[0].process(L, e.distAmount, e.distTone, e.distMix);
                 R = dist[1].process(R, e.distAmount, e.distTone, e.distMix);
@@ -342,9 +371,13 @@ private:
         gate = true; ampAttack = true;
         // ANALOG: varje ny ton landar en aning olika (±1,5 cent), som en riktig CV-krets
         noteRng = noteRng * 1664525u + 1013904223u;
-        notePitchOff = (float(noteRng >> 8) * (1.f / 8388608.f) - 1.f) * 1.5f;
+        const float ag = clampf(p.age, 0.f, 1.f);
+        notePitchOff = (float(noteRng >> 8) * (1.f / 8388608.f) - 1.f) * (1.5f + 8.f * ag * ag);
+        noteRng = noteRng * 1664525u + 1013904223u;
+        // ÅLDER: varje ton öppnar filtret lite olika mycket (glappande potentiometer)
+        noteCutOff = 1.f + 0.07f * ag * (float(noteRng >> 8) * (1.f / 8388608.f) - 1.f);
         accentNote = acc;
-        filterEnv = 1.f;
+        megRise = true;
         if (acc) {
             // "wow": varje accent ger kondensatorn en extra knuff som hinner byggas på
             const EffectiveParams e = applySyrahalt(p);
@@ -373,7 +406,11 @@ private:
     uint32_t unitSeed = 303, noteRng = 12345;
     std::array<float, 4> tol {};
     Drift drift[3];
-    float notePitchOff = 0.f;
+    float notePitchOff = 0.f, noteCutOff = 1.f;
+    // ÅLDER / accentladdning / MEG-attack
+    bool megRise = false;
+    float accCharge = 0.f, humPhase = 0.f, leakEnv = 0.f;
+    uint32_t noiseRng = 0x2545F491u;
 public:
     void setUnit(uint32_t seed) { unitSeed = seed; setUnitSeed(seed); }
 };

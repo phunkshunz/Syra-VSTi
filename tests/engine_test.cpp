@@ -86,6 +86,28 @@ int main() {
         check(ons == 16, "16 toner per takt");
     }
 
+    // SYRA 2: ÅLDER. Helt åldrad maskin med alla filter: ändliga värden, ljud, och tyst efter släppt ton.
+    {
+        for (int ft = 0; ft < int(FilterType::Count); ++ft) {
+            SyraEngine eng; eng.prepare(44100); eng.setTempo(130);
+            SyraParams p; p.age = 1.f; p.analog = 1.f; p.filterType = FilterType(ft); p.resonance = 0.95f; p.accent = 1.f;
+            eng.setParams(p);
+            std::vector<float> L(441), R(441);
+            bool finite = true; float pk = 0.f;
+            for (int k = 0; k < 40; ++k) {
+                if (k % 4 == 0) eng.noteOn(36 + (k % 8), k % 8 ? 100 : 80);
+                if (k % 4 == 2) eng.noteOff(36 + ((k - 2) % 8));
+                eng.process(L.data(), R.data(), 441);
+                for (int i = 0; i < 441; ++i) { finite = finite && std::isfinite(L[i]) && std::isfinite(R[i]); pk = std::max(pk, std::abs(L[i])); }
+            }
+            check(finite && pk > 0.01f && pk <= 1.0f, "ålder: nivå");
+            eng.allNotesOff();
+            float tail = 0.f;
+            for (int k = 0; k < 600; ++k) { eng.process(L.data(), R.data(), 441); if (k > 500) for (int i = 0; i < 441; ++i) tail = std::max(tail, std::abs(L[i])); }
+            check(tail < 0.003f, "ålder: tyst efter släppt ton");
+        }
+    }
+
     // SYRA 2: VÄVEN. Tre moduler, allt uppvridet: ändliga nivåer, slingorna ändras,
     // och samma takt ger samma slingor efter ett hopp i låten.
     {
