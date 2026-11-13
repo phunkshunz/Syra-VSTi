@@ -6,21 +6,26 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal Binary")
 endif()
 
-project(SYRA VERSION 1.9.0 LANGUAGES C CXX)
+project(SYRA VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(SYRA_TOOLS "Bygg aven WAV-renderarna (syra_render, syra_presets)" OFF)
 
-include(FetchContent)
-FetchContent_Declare(
-    JUCE
-    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG        8.0.4
-    GIT_SHALLOW    TRUE
-)
-FetchContent_MakeAvailable(JUCE)
+# JUCE hämtas vid bygget (eller från JUCE_DIR om den finns lokalt)
+if(DEFINED JUCE_DIR AND EXISTS "${JUCE_DIR}/CMakeLists.txt")
+    add_subdirectory(${JUCE_DIR} juce)
+else()
+    include(FetchContent)
+    FetchContent_Declare(
+        JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG        8.0.4
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(JUCE)
+endif()
 
 set(SYRA_FORMATS VST3)
 if(APPLE)
@@ -42,7 +47,7 @@ juce_add_plugin(Syra
     FORMATS                     ${SYRA_FORMATS}
     IS_SYNTH                    TRUE
     NEEDS_MIDI_INPUT            TRUE
-    NEEDS_MIDI_OUTPUT           FALSE
+    NEEDS_MIDI_OUTPUT           TRUE
     IS_MIDI_EFFECT              FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD     FALSE
@@ -80,4 +85,15 @@ target_link_libraries(Syra
 if(SYRA_TOOLS)
     add_executable(syra_render tools/render_demos.cpp)
     add_executable(syra_presets tools/render_presets.cpp)
+endif()
+
+# Panelbild för utveckling: cmake -B build -DSYRA_SNAPSHOT=ON
+option(SYRA_SNAPSHOT "Bygg panelbild-verktyget" OFF)
+if(SYRA_SNAPSHOT)
+    juce_add_console_app(SyraSnapshot PRODUCT_NAME "SyraSnapshot")
+    target_include_directories(SyraSnapshot PRIVATE Source)
+    target_sources(SyraSnapshot PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp tests/gui_snapshot.cpp)
+    target_compile_definitions(SyraSnapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_MODAL_LOOPS_PERMITTED=1
+        JucePlugin_Name="SYRA" JUCE_ALSA=0 JUCE_JACK=0 JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XRENDER=0 JUCE_USE_XSHM=0)
+    target_link_libraries(SyraSnapshot PRIVATE juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
 endif()

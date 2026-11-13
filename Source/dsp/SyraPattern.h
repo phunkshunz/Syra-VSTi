@@ -18,6 +18,7 @@ struct Step {
     bool on    = true;  // false = paus
     bool acc   = false; // accent
     bool slide = false; // glid till nästa steg
+    bool lock  = false; // LÅS: slump och mutation rör inte steget
 };
 
 struct Pattern {
@@ -30,6 +31,7 @@ struct Pattern {
         for (int i = 0; i < 16; ++i) {
             const Step& t = s[size_t(i)];
             o << t.note << ',' << t.oct << ',' << int(t.on) << ',' << int(t.acc) << ',' << int(t.slide);
+            if (t.lock) o << ",1";   // bara låsta steg får ett sjätte fält, så gamla mönster sparas likadant
             if (i < 15) o << ';';
         }
         return o.str();
@@ -45,14 +47,14 @@ struct Pattern {
             std::string tok;
             int i = 0;
             while (std::getline(is, tok, ';') && i < 16) {
-                int v[5] = { 0, 0, 1, 0, 0 };
+                int v[6] = { 0, 0, 1, 0, 0, 0 };
                 std::istringstream ts(tok);
                 std::string f;
                 int k = 0;
-                while (std::getline(ts, f, ',') && k < 5) v[k++] = std::stoi(f);
+                while (std::getline(ts, f, ',') && k < 6) v[k++] = std::stoi(f);
                 Step& t = p.s[size_t(i++)];
                 t.note = std::clamp(v[0], 0, 12); t.oct = std::clamp(v[1], -1, 1);
-                t.on = v[2] != 0; t.acc = v[3] != 0; t.slide = v[4] != 0;
+                t.on = v[2] != 0; t.acc = v[3] != 0; t.slide = v[4] != 0; t.lock = v[5] != 0;
             }
         } catch (...) { return false; }
         *this = p;
@@ -125,11 +127,12 @@ inline void randomizePattern(Pattern& p, const PatternStyle& st, std::mt19937& r
         if (t.note == 12 && t.oct == 1) t.oct = 0;
         t.acc = u(rng) < st.accentP;
         t.slide = slideRun < 2 && u(rng) < st.slideP;
+        if (p.s[size_t(i)].lock) t = p.s[size_t(i)];   // LÅS: steget behålls
         slideRun = t.slide ? slideRun + 1 : 0;
         p.s[size_t(i)] = t;
     }
     // första steget alltid grundton, så linjen landar
-    p.s[0].note = 0; p.s[0].oct = 0;
+    if (! p.s[0].lock) { p.s[0].note = 0; p.s[0].oct = 0; }
 }
 
 // Ändrar bara några steg: samma linje, ny twist
@@ -138,7 +141,9 @@ inline void mutatePattern(Pattern& p, const PatternStyle& st, std::mt19937& rng,
     std::uniform_real_distribution<float> u(0.f, 1.f);
     const auto& sc = scaleNotes(st.scale);
     for (int c = 0; c < changes; ++c) {
-        Step& t = p.s[size_t(pick(rng))];
+        Step& real = p.s[size_t(pick(rng))];
+        Step scratch = real;
+        Step& t = real.lock ? scratch : real;   // LÅS: slumpen dras ändå, så olåsta steg blir som förut
         switch (std::uniform_int_distribution<int>(0, 4)(rng)) {
             case 0: t.note = sc[size_t(std::uniform_int_distribution<int>(0, int(sc.size()) - 1)(rng))]; break;
             case 1: t.acc = !t.acc; break;

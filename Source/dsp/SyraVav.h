@@ -112,6 +112,7 @@ private:
             const int changes = int(vp.mutation * 3.f + vavRand(s0, uint32_t(bar), 999u) * vp.mutation * 2.f);
             for (int c = 0; c < changes; ++c) {
                 const int k = 1 + int(vavRand(s0, uint32_t(bar), uint32_t(c * 2)) * 14.99f);   // steg 0 är ankaret
+                if (base[size_t(m)].s[size_t(k)].lock) continue;   // LÅS: steget muteras aldrig
                 Step& t = p.s[size_t(k)];
                 const float r = vavRand(s0, uint32_t(bar), uint32_t(c * 2 + 1));
                 if (r < 0.30f)      t.note = sc[size_t(vavHash(s0, uint32_t(bar), uint32_t(c + 50)) % sc.size())];

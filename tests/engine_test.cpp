@@ -2,6 +2,7 @@
 // Kollar att alla filter, alla presets och sekvenseraren ger ljud utan NaN eller skenande nivåer.
 #include "../Source/dsp/SyraPresets.h"
 #include "../Source/dsp/SyraVav.h"
+#include "old/SyraEngine_old.h"
 #include <cstdio>
 #include <cmath>
 #include <string>
@@ -41,6 +42,48 @@ static float runSound(const SyraSound& s, double bpm, int bars, bool& finite) {
         ppq += 256 * bpm / 60.0 / 44100;
     }
     return peak;
+}
+
+// ---- SYRA 2-hjälp: kör en motor (ny eller gammal) med ett mönster i 'bars' takter
+template <class Eng, class P>
+static std::vector<float> render(const P& p, const Pattern& pat, float swing, float gate, int bars, double bpm = 130.0) {
+    Eng eng; eng.prepare(44100); eng.setTempo(bpm); eng.setParams(p);
+    SeqClock clk; clk.reset();
+    std::vector<SeqEvent> ev; std::vector<float> L(256), R(256), out;
+    double ppq = 0.0;
+    const long total = long(bars * 4 * 60.0 / bpm * 44100);
+    for (long pos = 0; pos < total; pos += 256) {
+        ev.clear();
+        clk.process(256, 44100, bpm, ppq, true, pat, 36, swing, gate, ev);
+        int done = 0;
+        for (const auto& e : ev) {
+            if (e.offset > done) { eng.process(L.data() + done, R.data() + done, e.offset - done); done = e.offset; }
+            if (e.on) eng.noteOn(e.note, e.vel); else eng.noteOff(e.note);
+        }
+        if (done < 256) eng.process(L.data() + done, R.data() + done, 256 - done);
+        out.insert(out.end(), L.begin(), L.end());
+        ppq += 256 * bpm / 60.0 / 44100;
+    }
+    return out;
+}
+static syra_old::SyraParams toOld(const SyraParams& n) {
+    syra_old::SyraParams o;
+    o.tune = n.tune; o.waveform = n.waveform; o.filterType = n.filterType; o.cutoff = n.cutoff; o.resonance = n.resonance;
+    o.envMod = n.envMod; o.decay = n.decay; o.filterDrive = n.filterDrive; o.accent = n.accent; o.wow = n.wow; o.slideTime = n.slideTime;
+    o.subLevel = n.subLevel; o.subOctave = n.subOctave; o.doubleVoice = n.doubleVoice; o.detune = n.detune; o.width = n.width;
+    o.distMix = n.distMix; o.distAmount = n.distAmount; o.distTone = n.distTone; o.delayMix = n.delayMix; o.delayBeats = n.delayBeats;
+    o.delayFeedback = n.delayFeedback; o.delayTone = n.delayTone; o.roomMix = n.roomMix; o.roomSize = n.roomSize;
+    o.syrahaltPH = n.syrahaltPH; o.analog = n.analog; o.age = n.age; o.volume = n.volume;
+    return o;
+}
+static float peakOf(const std::vector<float>& v) { float m = 0; for (float x : v) m = std::max(m, std::fabs(x)); return m; }
+static bool allFinite(const std::vector<float>& v) { for (float x : v) if (!std::isfinite(x)) return false; return true; }
+static double lowEnergy(const std::vector<float>& v, float hz) {
+    OnePoleLP a, b; a.setHz(hz, 44100); b.setHz(hz, 44100);
+    double e = 0; for (float x : v) { const float y = b.process(a.process(x)); e += double(y) * y; } return e;
+}
+static double diffOf(const std::vector<float>& a, const std::vector<float>& b) {
+    double d = 0; for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) d = std::max(d, double(std::fabs(a[i] - b[i]))); return d;
 }
 
 int main() {
@@ -171,6 +214,91 @@ int main() {
         int same = 0;
         for (int k = 0; k < 16; ++k) same += vav.liveOf(0).s[size_t(k)].note == presets[0].sound.pat.s[size_t(k)].note;
         check(same >= 12, "väven: av = nära originalet");
+    }
+
+    // ---- SYRA 2: SAMMA. Alla fabriksljud låter sampel för sampel som innan, när de nya rattarna står i vila.
+    {
+        double worst = 0; int n = 0;
+        for (const auto& pr : factoryPresets()) {
+            if (pr.bank >= 12) continue;   // de tre nya bankerna använder de nya rattarna
+            SyraParams p = pr.sound.p; applyMacros(p, pr.sound.squelch, pr.sound.dubb, pr.sound.brann);
+            const auto a = render<SyraEngine>(p, pr.sound.pat, pr.sound.swing, pr.sound.gate, 1);
+            const auto b = render<syra_old::SyraEngine>(toOld(p), pr.sound.pat, pr.sound.swing, pr.sound.gate, 1);
+            worst = std::max(worst, diffOf(a, b)); ++n;
+        }
+        std::printf("SAMMA    %d ljud, största skillnad %.2e\n", n, worst);
+        check(worst == 0.0, "samma: de gamla ljuden är oförändrade");
+    }
+
+    // ---- SYRA 2: DJÄVUL. Varje modd för sig och alla på en gång: ändliga värden, ljudet ändras, ingen topp.
+    {
+        const auto& pr = factoryPresets()[3];
+        SyraParams base = pr.sound.p; applyMacros(base, pr.sound.squelch, pr.sound.dubb, pr.sound.brann);
+        const auto ref = render<SyraEngine>(base, pr.sound.pat, pr.sound.swing, pr.sound.gate, 2);
+        const char* names[5] = { "filter-fm", "accentsvep", "muffler", "vca-decay", "alla" };
+        for (int k = 0; k < 5; ++k) {
+            for (int ft = 0; ft < int(FilterType::Count); ++ft) {
+                SyraParams p = base; p.filterType = FilterType(ft); p.resonance = 0.95f;
+                SyraParams r = p;
+                if (k == 0 || k == 4) p.dfFilterFM = 1.f;
+                if (k == 1 || k == 4) p.dfSweep = 1.f;
+                if (k == 2 || k == 4) p.dfMuffler = 1.f;
+                if (k == 3 || k == 4) p.dfAmpDecay = 0.1f;
+                const auto a = render<SyraEngine>(p, pr.sound.pat, pr.sound.swing, pr.sound.gate, 2);
+                const auto b = render<SyraEngine>(r, pr.sound.pat, pr.sound.swing, pr.sound.gate, 2);
+                char what[96]; std::snprintf(what, sizeof what, "djävul %s, filter %s (topp %.2f)", names[k], filterName(FilterType(ft)), peakOf(a));
+                check(allFinite(a) && peakOf(a) <= 1.f && peakOf(a) > 0.01f, what);
+                check(diffOf(a, b) > 1.0e-3, what);
+            }
+        }
+        (void) ref;
+        std::printf("DJÄVUL   fyra moddar x %d filter testade\n", int(FilterType::Count));
+    }
+
+    // ---- SYRA 2: GRUND. Mer botten, ingen topp, tyst när tonen släppts, alla former och längder.
+    {
+        const auto& pr = factoryPresets()[0];
+        SyraParams p = pr.sound.p; applyMacros(p, pr.sound.squelch, pr.sound.dubb, pr.sound.brann);
+        const auto a = render<SyraEngine>(p, pr.sound.pat, pr.sound.swing, pr.sound.gate, 2);
+        double gain = 0; bool ok = true;
+        for (float ton : { 0.f, 0.5f, 1.f })
+            for (float len : { 0.f, 0.5f, 1.f })
+                for (int oc : { 0, 1, 2 }) {
+                    SyraParams q = p; q.grund = 1.f; q.grundTon = ton; q.grundLen = len; q.grundOct = oc; q.grundKnapp = 1.f; q.grundDrive = 1.f;
+                    const auto b = render<SyraEngine>(q, pr.sound.pat, pr.sound.swing, pr.sound.gate, 2);
+                    ok = ok && allFinite(b) && peakOf(b) <= 1.f;
+                    if (ton == 0.f && len == 1.f && oc == 1) gain = lowEnergy(b, 150.f) / std::max(1e-12, lowEnergy(a, 150.f));
+                }
+        std::printf("GRUND    botten x%.1f\n", gain);
+        check(ok, "grund: ändligt och ingen topp");
+        check(gain > 2.0, "grund: mer botten");
+        SyraEngine eng; eng.prepare(44100); SyraParams q; q.grund = 1.f; eng.setParams(q);
+        std::vector<float> L(441), R(441);
+        eng.noteOn(36, 100); for (int k = 0; k < 20; ++k) eng.process(L.data(), R.data(), 441);
+        eng.noteOff(36); float tail = 0;
+        for (int k = 0; k < 400; ++k) { eng.process(L.data(), R.data(), 441); if (k > 300) for (float x : L) tail = std::max(tail, std::fabs(x)); }
+        check(tail < 0.002f, "grund: tyst efter släppt ton");
+    }
+
+    // ---- SYRA 2: LÅS. Låsta steg överlever slump och mutation, och sparas. Utan lås blir slumpen som förut.
+    {
+        std::mt19937 r1(42), r2(42);
+        Pattern a = Pattern::fromShort("0A 3 5S 7 0 10 0A 3S 0 5 7 0A 3 10S 0 7"), b = a;
+        b.s[3].lock = true; b.s[3].note = 11; b.s[9].lock = true; b.s[9].on = false;
+        const Step keep3 = b.s[3], keep9 = b.s[9];
+        randomizePattern(a, bankStyle(0), r1);
+        randomizePattern(b, bankStyle(0), r2);
+        bool same = true;
+        for (int k = 0; k < 3; ++k) same = same && a.s[size_t(k)].note == b.s[size_t(k)].note && a.s[size_t(k)].acc == b.s[size_t(k)].acc;
+        check(b.s[3].note == keep3.note && b.s[3].lock && b.s[9].on == keep9.on, "lås: slumpen rör inte låsta steg");
+        check(same, "lås: stegen före första låset blir som utan lås");
+        for (int i = 0; i < 50; ++i) mutatePattern(b, bankStyle(0), r2, 4);
+        check(b.s[3].note == keep3.note && b.s[9].on == keep9.on, "lås: mutation rör inte låsta steg");
+        Pattern back; back.fromString(b.toString());
+        check(back.s[3].lock && back.s[9].lock && ! back.s[0].lock, "lås: sparas och läses tillbaka");
+        int newBanks = 0; for (const auto& pr : factoryPresets()) newBanks += pr.bank >= 12;
+        std::printf("LÅS      ok, %d presets totalt, %d i de nya bankerna\n", int(factoryPresets().size()), newBanks);
+        check(newBanks == 30, "30 nya ljud");
     }
 
     std::printf("%s (%d fel)\n", fails ? "TESTET MISSLYCKADES" : "Allt OK", fails);

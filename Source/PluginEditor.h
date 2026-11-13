@@ -61,6 +61,26 @@ public:
 };
 
 // Av/på-bricka (DUBBEL, SEKV PÅ)
+// DRA UT MIDI: dra knappen till ett spår i värden, så följer mönstret med som en MIDI-fil
+class MidiDragButton : public PanelButton
+{
+public:
+    MidiDragButton() : PanelButton (juce::String::fromUTF8 ("DRA UT MIDI"), PanelButton::Small) {}
+    std::function<juce::File()> makeFile;
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragging || e.getDistanceFromDragStart() < 6 || ! makeFile) return;
+        dragging = true;
+        const auto f = makeFile();
+        if (f.existsAsFile())
+            juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this, [this] { dragging = false; });
+        else dragging = false;
+    }
+    void mouseUp (const juce::MouseEvent& e) override { PanelButton::mouseUp (e); if (! e.mouseWasDraggedSinceMouseDown()) dragging = false; }
+private:
+    bool dragging = false;
+};
+
 class Chip : public juce::ToggleButton
 {
 public:
@@ -125,7 +145,7 @@ public:
     juce::Colour accent = SyraColours::acid;
 
 private:
-    enum Row { NoteRow = 0, OctRow, OnRow, AccRow, SlideRow, NumRows };
+    enum Row { NoteRow = 0, OctRow, OnRow, AccRow, SlideRow, LockRow, NumRows };
     juce::Rectangle<float> cell (int step, int row) const;
     float rowTop (int row) const;
     float rowH (int row) const;
@@ -212,8 +232,19 @@ private:
     std::unique_ptr<WeaveView> weaveView;
     // nedersta kortet har två flikar: SEKVENSERARE och VÄVEN (håller fönstret kompakt)
     PanelButton fliksSeq { "SEKVENS", PanelButton::Small }, flikVav { juce::String::fromUTF8 ("VÄVEN"), PanelButton::Small };
+    PanelButton flikDjavul { juce::String::fromUTF8 ("DJÄVUL"), PanelButton::Small };
     bool visaVav = false;
-    void visaFlik (bool vav);
+    int flik = 0;   // 0 SEKVENS, 1 VÄVEN, 2 DJÄVUL
+    void visaFlik (int tab);
+    // SYRA 2: DJÄVUL, GRUND och MIDI
+    Knob *kDfFm{}, *kDfSvep{}, *kDfMuff{}, *kDfVca{};
+    Knob *kGrund{}, *kGrundTon{}, *kGrundLang{}, *kGrundKnapp{}, *kGrundDriv{};
+    juce::ComboBox grundOktBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> grundOktAtt;
+    Chip midiChip { "MIDI UT" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> midiAtt;
+    MidiDragButton draMidi;
+    DiceButton diceDjavul;
 
     ScopeView scopeView;
     PhStrip phStrip;

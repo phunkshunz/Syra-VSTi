@@ -50,6 +50,18 @@ struct SyraParams {
     // ÅLDER: åldrade delar. Torkade kondensatorer, läckande VCA, brum och sus, sämre resonans,
     // tröga grindar och toner som landar fel. 0 = nyköpt, 1 = hittad i en källare efter 40 år
     float age         = 0.0f;
+    // DJÄVUL (Devil Fish-moddarna). Standardvärdena ger exakt samma ljud som förut.
+    float dfFilterFM  = 0.0f;   // FILTER-FM: ljudet självt modulerar filtret, i ljudtakt
+    float dfSweep     = 0.5f;   // ACCENTSVEP: hur fort accenterna laddar upp filtret (0,5 = 303)
+    float dfMuffler   = 0.0f;   // MUFFLER: mjuk klippning efter VCA:n, fetare och rundare
+    float dfAmpDecay  = 1.0f;   // VCA-DECAY: 1 = 303 (lång), lägre = kortare, plockigare toner
+    // GRUND: ett eget sub-baslager under syran (av när grund = 0)
+    float grund       = 0.0f;   // nivå
+    float grundTon    = 0.0f;   // 0 = sinus, 0,5 = triangel, 1 = rund fyrkant
+    float grundLen    = 1.0f;   // 1 = håller så länge tonen ligger, lägre = kortare
+    float grundKnapp  = 0.3f;   // knäppen i början (tonhöjdsfall + klick)
+    float grundDrive  = 0.2f;   // värme
+    int   grundOct    = 1;      // 0, 1 eller 2 oktaver under
     // Ut
     float volume      = 0.8f;
 };
@@ -145,6 +157,7 @@ public:
         for (auto& d : dist) d.prepare(fsOS);
         for (auto& d : dec) d.prepare(fs, fsOS, osN);
         for (auto& h : inHP) { h.setHz(35.f, fsOS); h.reset(); }
+        fmLP.setHz(3000.f, fsOS); grundLP.setHz(220.f, fsOS);
         smCut = -1.f; smRes = -1.f;
     }
 
@@ -158,6 +171,7 @@ public:
         room.prepare(fs);
         for (auto& h : inHP) { h.setHz(35.f, fsOS); h.reset(); }
         for (auto& d : outDC) d.reset();
+        fmLP.setHz(3000.f, fsOS); fmLP.reset(); grundLP.setHz(220.f, fsOS); grundLP.reset();
         setUnitSeed(unitSeed);
         std::mt19937 rng(303);
         std::uniform_real_distribution<float> u(0.f, 1.f);
@@ -168,6 +182,7 @@ public:
     void reset() {
         noteStack.clear(); gate = false;
         filterEnv = 0; ampEnv = 0; wowCap = 0; accentNote = false; accCharge = 0; megRise = false;
+        fmTap = 0; grundEnv = 0; grundKnappEnv = 0;
         smCut = -1.f; smRes = -1.f;
     }
 
@@ -227,11 +242,13 @@ public:
         const float decaySec = 0.16f * std::pow(16.f, e.decay) * (1.f + 0.08f * clampf(p.analog, 0.f, 1.f) * tol[2]);   // ~0.16..2.6 s
         const float accDecaySec = 0.18f + 0.06f * e.decay;
         const float envCoef = std::exp(-invOS / (accentNote ? accDecaySec : decaySec));
-        const float ampDecayCoef = std::exp(-invOS / 1.6f);
+        const float ampDecaySec = p.dfAmpDecay >= 0.999f ? 1.6f : 0.03f * std::pow(53.3333f, clampf(p.dfAmpDecay, 0.f, 1.f));
+        const float ampDecayCoef = std::exp(-invOS / ampDecaySec);
         const float ampAtk = 1.f - std::exp(-invOS / (0.0025f + 0.006f * clampf(p.age, 0.f, 1.f)));
         const float ampRel = 1.f - std::exp(-invOS / 0.007f);
         const float slideCoef = 1.f - std::exp(-invOS / (0.012f + p.slideTime * 0.16f));
-        const float wowUp = 1.f - std::exp(-invOS / 0.03f);
+        const float sweepTau = p.dfSweep == 0.5f ? 0.03f : 0.03f * std::pow(6.f, (0.5f - clampf(p.dfSweep, 0.f, 1.f)) * 2.f);
+        const float wowUp = 1.f - std::exp(-invOS / sweepTau);
         const float wowDown = 1.f - std::exp(-invOS / (0.10f + e.wow * 0.45f));
         const float smCoef = 1.f - std::exp(-invOS / 0.004f);
 
@@ -257,6 +274,18 @@ public:
         const float leakFall = std::exp(-invOS / 1.8f);   // läckaget dör ut när ingen spelar (ingen evig drön i DAW:en)
         const float hiss = 0.0022f * ag * ag;
         const float hum = 0.0016f * ag * ag;
+        // DJÄVUL och GRUND
+        const float ffm = clampf(p.dfFilterFM, 0.f, 1.f);
+        const float muff = clampf(p.dfMuffler, 0.f, 1.f);
+        const float gLvl = clampf(p.grund, 0.f, 1.f);
+        const float gHold = p.grundLen >= 0.999f ? 1.f : 0.f;
+        const float gDecCoef = std::exp(-invOS / (0.05f * std::pow(50.f, clampf(p.grundLen, 0.f, 1.f))));
+        const float gDiv = p.grundOct >= 2 ? 0.25f : (p.grundOct <= 0 ? 1.f : 0.5f);
+        const float gKnapp = clampf(p.grundKnapp, 0.f, 1.f);
+        const float gKnappCoef = std::exp(-invOS / 0.012f);
+        const float gDrive = 1.f + 3.f * clampf(p.grundDrive, 0.f, 1.f);
+        const float gRel = 1.f - std::exp(-invOS / 0.012f);
+        if (gLvl > 0.f) grundLP.setHz(220.f, fsOS);
         for (int s = 0; s < n; ++s) {
             float accL = 0.f, accR = 0.f;
             // ANALOG: tonhöjden och filtret driver långsamt (±4 cent, ±3 %), olika för varje maskin
@@ -289,6 +318,7 @@ public:
                 smRes += (e.resonance - smRes) * smCoef;
 
                 float oct = std::log2(60.f) + smCut * 8.0f
+                          + (ffm > 0.f ? ffm * 2.6f * fmTap : 0.f)
                           + e.envMod * filterEnv * 5.0f
                           + accSig * 2.0f
                           + wowCap * e.wow * 2.8f
@@ -324,6 +354,15 @@ public:
                     R = (vOut[1] * a + vOut[0] * b) * 1.15f;
                 }
                 L += sub; R += sub;
+                // FILTER-FM tar ljudet från röst A, lite mjukat, och skickar det till filtret nästa sampel
+                if (ffm > 0.f) fmTap = ftanh(fmLP.process(vOut[0]) * 2.f);
+                // MUFFLER: mjuk, osymmetrisk klippning efter VCA:n (som Devil Fish)
+                if (muff > 0.f) {
+                    const float k = 1.f + 5.f * muff;
+                    auto mf = [k](float x) { return (ftanh(k * (x + 0.05f)) - ftanh(k * 0.05f)) / ftanh(k); };
+                    L = L * (1.f - muff) + mf(L) * muff * 1.1f;
+                    R = R * (1.f - muff) + mf(R) * muff * 1.1f;
+                }
                 if (ag > 0.001f && leakEnv > 0.0005f) {
                     // sus från gamla transistorer och brum från en trött nätdel (50 Hz och övertoner)
                     noiseRng = noiseRng * 1664525u + 1013904223u;
@@ -335,6 +374,27 @@ public:
 
                 L = dist[0].process(L, e.distAmount, e.distTone, e.distMix);
                 R = dist[1].process(R, e.distAmount, e.distTone, e.distMix);
+
+                if (gLvl > 0.f) {
+                    // GRUND: eget sub-lager, rent och mono, efter disten så att det aldrig blir grumligt
+                    if (gate && gHold > 0.f) grundEnv += (grundAcc - grundEnv) * 0.02f;
+                    else if (gate) grundEnv *= gDecCoef;
+                    else grundEnv -= grundEnv * gRel;
+                    grundEnv = flushDenorm(grundEnv);
+                    grundKnappEnv *= gKnappCoef;
+                    const float gf = f0 * gDiv * std::exp2(gKnapp * 1.5f * grundKnappEnv);
+                    grundPhase += gf * invOS; if (grundPhase >= 1.f) grundPhase -= 1.f;
+                    const float ph = grundPhase;
+                    const float sine = std::sin(2.f * kPi * ph);
+                    const float tri = 1.f - 4.f * std::fabs(ph - 0.5f);
+                    const float sq = ftanh(sine * 5.f);
+                    const float t = clampf(p.grundTon, 0.f, 1.f);
+                    float w = t < 0.5f ? sine + (tri - sine) * (t * 2.f) : tri + (sq - tri) * ((t - 0.5f) * 2.f);
+                    w = ftanh(w * gDrive) / ftanh(gDrive);
+                    float g = grundLP.process(w) * grundEnv * gLvl * 0.8f;
+                    g += gKnapp * grundKnappEnv * grundKnappEnv * 0.12f * gLvl * (sine > 0.f ? 1.f : -1.f) * grundEnv;
+                    L += g; R += g;
+                }
 
                 dec[0].push(L);
                 dec[1].push(R);
@@ -378,6 +438,10 @@ private:
         noteCutOff = 1.f + 0.07f * ag * (float(noteRng >> 8) * (1.f / 8388608.f) - 1.f);
         accentNote = acc;
         megRise = true;
+        // GRUND: ny ton = ny envelope och ny knäpp (accent ger lite mer)
+        grundAcc = acc ? 1.25f : 1.f;
+        grundEnv = grundAcc;
+        grundKnappEnv = 1.f;
         if (acc) {
             // "wow": varje accent ger kondensatorn en extra knuff som hinner byggas på
             const EffectiveParams e = applySyrahalt(p);
@@ -411,6 +475,11 @@ private:
     bool megRise = false;
     float accCharge = 0.f, humPhase = 0.f, leakEnv = 0.f;
     uint32_t noiseRng = 0x2545F491u;
+    // DJÄVUL och GRUND
+    float fmTap = 0.f;
+    OnePoleLP fmLP;
+    float grundEnv = 0.f, grundAcc = 1.f, grundKnappEnv = 0.f, grundPhase = 0.f;
+    OnePoleLP grundLP;
 public:
     void setUnit(uint32_t seed) { unitSeed = seed; setUnitSeed(seed); }
 };

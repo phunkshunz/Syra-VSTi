@@ -60,6 +60,18 @@ namespace ParamIDs
     inline constexpr const char* upplostakt= "upplostakt";
     inline constexpr const char* mutation  = "mutation";
     inline constexpr const char* minne     = "minne";
+    // SYRA 2: DJÄVUL, GRUND och MIDI UT
+    inline constexpr const char* dffm      = "dffm";
+    inline constexpr const char* dfsvep    = "dfsvep";
+    inline constexpr const char* dfmuff    = "dfmuff";
+    inline constexpr const char* dfvca     = "dfvca";
+    inline constexpr const char* grund     = "grund";
+    inline constexpr const char* grundton  = "grundton";
+    inline constexpr const char* grundlang = "grundlang";
+    inline constexpr const char* grundknapp= "grundknapp";
+    inline constexpr const char* grunddriv = "grunddriv";
+    inline constexpr const char* grundokt  = "grundokt";
+    inline constexpr const char* midiut    = "midiut";
     // per modul (index 1 = BETSEL, 2 = LAKE)
     inline constexpr const char* modPa[3]     = { nullptr, "betselpa",     "lakepa" };
     inline constexpr const char* modNiva[3]   = { nullptr, "betselniva",   "lakeniva" };
@@ -169,6 +181,12 @@ private:
     std::array<bool, 2> modWasOn {};
     std::vector<float> mL, mR;
     std::vector<syra::SeqEvent> modEvents;
+    juce::MidiBuffer midiOut;   // MIDI UT
+    bool midiOutWasOn = false;
+public:
+    // DRA UT MIDI: mönstret som en MIDI-fil (fyra varv), för att dra in i värden
+    juce::File exportPatternMidi();
+private:
     bool weaveWasActive = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SyraProcessor)

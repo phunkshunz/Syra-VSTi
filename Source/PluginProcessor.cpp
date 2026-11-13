@@ -12,7 +12,7 @@ static bool samePattern (const Pattern& a, const Pattern& b)
     for (size_t k = 0; k < 16; ++k)
     {
         const auto& x = a.s[k]; const auto& y = b.s[k];
-        if (x.note != y.note || x.oct != y.oct || x.on != y.on || x.acc != y.acc || x.slide != y.slide) return false;
+        if (x.note != y.note || x.oct != y.oct || x.on != y.on || x.acc != y.acc || x.slide != y.slide || x.lock != y.lock) return false;
     }
     return true;
 }
@@ -121,6 +121,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout(
                 return std::abs (x) < 0.02f ? String ("C") : (x < 0 ? "L" : "R") + String (roundToInt (std::abs (x) * 100.f)); })));
     }
 
+    // SYRA 2: DJÄVUL (Devil Fish-moddarna). Viloläget ger exakt det gamla ljudet.
+    unit (ParamIDs::dffm, "Filter FM", 0.f);
+    unit (ParamIDs::dfsvep, "Accentsvep", 0.5f);
+    unit (ParamIDs::dfmuff, "Muffler", 0.f);
+    unit (ParamIDs::dfvca, "VCA decay", 1.f);
+    // SYRA 2: GRUND (sub-baslagret)
+    unit (ParamIDs::grund, "Grund", 0.f);
+    unit (ParamIDs::grundton, "Grund ton", 0.f);
+    unit (ParamIDs::grundlang, u8 ("Grund längd"), 1.f);
+    unit (ParamIDs::grundknapp, u8 ("Grund knäpp"), 0.3f);
+    unit (ParamIDs::grunddriv, "Grund driv", 0.2f);
+    choice (ParamIDs::grundokt, "Grund oktav", { "0", "-1 OKT", "-2 OKT" }, 1);
+    // SYRA 2: MIDI UT. Sekvenserarens toner skickas också ut som MIDI, så SYRA kan spela andra maskiner.
+    boolean (ParamIDs::midiut, "MIDI ut", false);
+
     return { p.begin(), p.end() };
 }
 
@@ -223,6 +238,16 @@ SyraParams SyraProcessor::readParams() const
     p.volume      = 0.8f * juce::Decibels::decibelsToGain (v (ParamIDs::niva));
     p.analog      = v (ParamIDs::analog);
     p.age         = v (ParamIDs::alder);
+    p.dfFilterFM  = v (ParamIDs::dffm);
+    p.dfSweep     = v (ParamIDs::dfsvep);
+    p.dfMuffler   = v (ParamIDs::dfmuff);
+    p.dfAmpDecay  = v (ParamIDs::dfvca);
+    p.grund       = v (ParamIDs::grund);
+    p.grundTon    = v (ParamIDs::grundton);
+    p.grundLen    = v (ParamIDs::grundlang);
+    p.grundKnapp  = v (ParamIDs::grundknapp);
+    p.grundDrive  = v (ParamIDs::grunddriv);
+    p.grundOct    = juce::roundToInt (v (ParamIDs::grundokt));
     applyMacros (p, v (ParamIDs::squelch), v (ParamIDs::dubb), v (ParamIDs::brann));
     return p;
 }
@@ -249,6 +274,7 @@ void SyraProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         modTail[(size_t) m] = 0; modWasOn[(size_t) m] = false;
     }
     modEvents.reserve (64);
+    midiOut.ensureSize (2048);
     vav.invalidate();
     seqEvents.reserve (64);
     events.reserve (256);
@@ -342,6 +368,12 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     const bool seqOn = v (ParamIDs::seqpa) > 0.5f;
     events.clear();
+    // MIDI UT: sekvenserarens toner (SÅR på kanal 1, BETSEL 2, LAKE 3)
+    const bool midiOutOn = v (ParamIDs::midiut) > 0.5f;
+    midiOut.clear();
+    if (midiOutWasOn && ! midiOutOn)
+        for (int ch = 1; ch <= 3; ++ch) midiOut.addEvent (juce::MidiMessage::allNotesOff (ch), 0);
+    midiOutWasOn = midiOutOn;
 
     if (seqOn != prevSeqOn)
     {
@@ -377,6 +409,10 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         clock.process (n, sr, bpm, ppq, playing, mainPat, root, v (ParamIDs::swing), v (ParamIDs::gate), seqEvents);
         for (const auto& e : seqEvents) events.push_back ({ e.offset, e.on ? 1 : 0, e.note, e.vel });
         currentStep.store (clock.currentStep());
+        if (midiOutOn)
+            for (const auto& e : seqEvents)
+                midiOut.addEvent (e.on ? juce::MidiMessage::noteOn (1, e.note, (juce::uint8) juce::jlimit (1, 127, e.vel))
+                                       : juce::MidiMessage::noteOff (1, e.note), juce::jlimit (0, n - 1, e.offset));
     }
     else currentStep.store (-1);
 
@@ -450,6 +486,10 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             lp.length = 16;
             clk.process (n, sr, bpm, ppq, playing, lp, root + 12 * okt, v (ParamIDs::swing), v (ParamIDs::gate), modEvents);
             for (const auto& e : modEvents) events.push_back ({ e.offset, e.on ? 1 : 0, e.note, e.vel });
+            if (midiOutOn)
+                for (const auto& e : modEvents)
+                    midiOut.addEvent (e.on ? juce::MidiMessage::noteOn (1 + m, e.note, (juce::uint8) juce::jlimit (1, 127, e.vel))
+                                           : juce::MidiMessage::noteOff (1 + m, e.note), juce::jlimit (0, n - 1, e.offset));
             modStep[(size_t) m].store (clk.currentStep());
             modLevel[(size_t) m].store (vav.volumeOf (m));
         }
@@ -483,6 +523,7 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             bufR[(size_t) i] = std::tanh (bufR[(size_t) i] * 0.9f) / 0.9f;
         }
 
+    midi.swapWith (midiOut);   // ut: bara SYRAs egna toner (tomt när MIDI UT är av)
     const int outs = buffer.getNumChannels();
     if (outs >= 2)
     {
@@ -568,6 +609,11 @@ void SyraProcessor::loadSound (const SyraSound& s)
     setParam (ParamIDs::seqpa, s.seqOn ? 1.f : 0.f);
     setParam (ParamIDs::swing, s.swing);            setParam (ParamIDs::gate, s.gate);
     setParam (ParamIDs::transp, (float) s.transpose);
+    setParam (ParamIDs::dffm, p.dfFilterFM);        setParam (ParamIDs::dfsvep, p.dfSweep);
+    setParam (ParamIDs::dfmuff, p.dfMuffler);       setParam (ParamIDs::dfvca, p.dfAmpDecay);
+    setParam (ParamIDs::grund, p.grund);            setParam (ParamIDs::grundton, p.grundTon);
+    setParam (ParamIDs::grundlang, p.grundLen);     setParam (ParamIDs::grundknapp, p.grundKnapp);
+    setParam (ParamIDs::grunddriv, p.grundDrive);   setParam (ParamIDs::grundokt, (float) p.grundOct);
     setPattern (s.pat);
     regenModules ((juce::uint32) juce::String (s.pat.toString()).hashCode());
 }
@@ -598,6 +644,11 @@ SyraSound SyraProcessor::currentSound() const
     s.seqOn = v (ParamIDs::seqpa) > 0.5f;
     s.swing = v (ParamIDs::swing);          s.gate = v (ParamIDs::gate);
     s.transpose = juce::roundToInt (v (ParamIDs::transp));
+    p.dfFilterFM = v (ParamIDs::dffm);      p.dfSweep = v (ParamIDs::dfsvep);
+    p.dfMuffler = v (ParamIDs::dfmuff);     p.dfAmpDecay = v (ParamIDs::dfvca);
+    p.grund = v (ParamIDs::grund);          p.grundTon = v (ParamIDs::grundton);
+    p.grundLen = v (ParamIDs::grundlang);   p.grundKnapp = v (ParamIDs::grundknapp);
+    p.grundDrive = v (ParamIDs::grunddriv); p.grundOct = juce::roundToInt (v (ParamIDs::grundokt));
     s.pat = getPattern();
     return s;
 }
@@ -716,6 +767,38 @@ bool SyraProcessor::loadUserPreset (const juce::File& f)
         return true;
     }
     return false;
+}
+
+// DRA UT MIDI: mönstret blir en MIDI-fil med fyra varv. Accent = hård anslag, slide = tonen ligger kvar över nästa.
+juce::File SyraProcessor::exportPatternMidi()
+{
+    const auto pat = getPattern();
+    const int root = rootKey.load() + juce::roundToInt (v (ParamIDs::transp));
+    const float gate = v (ParamIDs::gate);
+    const int ppqTicks = 960, step = ppqTicks / 4;
+    juce::MidiMessageSequence seq;
+    seq.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / 125.0)), 0);
+    const int len = juce::jlimit (1, 16, pat.length);
+    for (int rep = 0; rep < 4; ++rep)
+        for (int i = 0; i < len; ++i)
+        {
+            const auto& st = pat.s[(size_t) i];
+            if (! st.on) continue;
+            const int note = juce::jlimit (0, 127, root + st.note + 12 * st.oct);
+            const double t0 = (rep * len + i) * step;
+            // slide: tonen ligger kvar en bit in i nästa steg, så 303-logiken i värden glider
+            const double t1 = t0 + (st.slide ? step * 1.1 : step * gate);
+            seq.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) (st.acc ? 120 : 90)), t0);
+            seq.addEvent (juce::MidiMessage::noteOff (1, note), t1);
+        }
+    seq.updateMatchedPairs();
+    juce::MidiFile mf; mf.setTicksPerQuarterNote (ppqTicks); mf.addTrack (seq);
+    auto f = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                 .getChildFile ("SYRA-" + currentName.replaceCharacters (" /\\:", "-----") + ".mid");
+    f.deleteFile();
+    juce::FileOutputStream os (f);
+    if (os.openedOk()) mf.writeTo (os);
+    return f;
 }
 
 juce::AudioProcessorEditor* SyraProcessor::createEditor() { return new SyraEditor (*this); }

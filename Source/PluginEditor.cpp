@@ -315,7 +315,7 @@ static constexpr float kLabelW = 44.f, kLedH = 8.f, kGap = 5.f;
 
 float StepGrid::rowH (int row) const
 {
-    switch (row) { case NoteRow: return 50.f; case OctRow: return 24.f; default: return 22.f; }
+    switch (row) { case NoteRow: return 42.f; case OctRow: return 20.f; case LockRow: return 16.f; default: return 19.f; }
 }
 
 float StepGrid::rowTop (int row) const
@@ -344,7 +344,7 @@ bool StepGrid::hit (juce::Point<int> p, int& step, int& row) const
 void StepGrid::paint (juce::Graphics& g)
 {
     const int root = proc.rootKey.load() + juce::roundToInt (proc.apvts.getRawParameterValue (ParamIDs::transp)->load());
-    const char* rowNames[] = { "TON", "OKT", "PÅ", "ACC", "SLD" };
+    const char* rowNames[] = { "TON", "OKT", "PÅ", "ACC", "SLD", "LÅS" };
     g.setFont (syraFont (11.f, true, 0.08f));
     for (int r = 0; r < NumRows; ++r)
     {
@@ -390,6 +390,23 @@ void StepGrid::paint (juce::Graphics& g)
         g.setFont (syraFont (12.f, true));
         g.drawText (st.oct > 0 ? "+1" : (st.oct < 0 ? "-1" : "0"), oc, juce::Justification::centred);
 
+        // LÅS: ett litet hänglås. Låsta steg rörs inte av slump, MUTERA, KNUFF eller VÄVENs mutation.
+        {
+            auto lc = cell (i, LockRow);
+            g.setColour ((st.lock ? accent.withAlpha (0.22f) : well).withMultipliedAlpha (a));
+            g.fillRoundedRectangle (lc, 3.f);
+            g.setColour ((st.lock ? accent : edge).withAlpha (a));
+            g.drawRoundedRectangle (lc, 3.f, 1.f);
+            if (st.lock)
+            {
+                auto b = lc.withSizeKeepingCentre (9.f, 7.f).translated (0.f, 2.f);
+                g.fillRoundedRectangle (b, 1.5f);
+                juce::Path shackle;
+                shackle.addCentredArc (b.getCentreX(), b.getY(), 3.f, 3.2f, 0.f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+                g.strokePath (shackle, juce::PathStrokeType (1.4f));
+            }
+        }
+
         // PÅ / ACC / SLD
         const bool fl[] = { st.on, st.acc, st.slide };
         for (int f = 0; f < 3; ++f)
@@ -421,7 +438,7 @@ void StepGrid::mouseDown (const juce::MouseEvent& e)
             break;
         default:
         {
-            bool& f = row == OnRow ? st.on : (row == AccRow ? st.acc : st.slide);
+            bool& f = row == OnRow ? st.on : (row == AccRow ? st.acc : (row == SlideRow ? st.slide : st.lock));
             f = ! f;
             paintRow = row; paintValue = f;
             commit();
@@ -442,7 +459,7 @@ void StepGrid::mouseDrag (const juce::MouseEvent& e)
     if (paintRow >= 0 && hit (e.getPosition(), step, row) && row == paintRow)
     {
         auto& st = pat.s[(size_t) step];
-        bool& f = row == OnRow ? st.on : (row == AccRow ? st.acc : st.slide);
+        bool& f = row == OnRow ? st.on : (row == AccRow ? st.acc : (row == SlideRow ? st.slide : st.lock));
         if (f != paintValue) { f = paintValue; commit(); repaint(); }
     }
 }
@@ -604,7 +621,7 @@ SyraPanel::SyraPanel (SyraProcessor& p) : proc (p), scopeView (p), grid (p)
     rensaButton.onClick = [this]
     {
         auto pat = proc.getPattern();
-        for (auto& s : pat.s) s = syra::Step();
+        for (auto& s : pat.s) if (! s.lock) s = syra::Step();   // låsta steg står kvar
         proc.setPattern (pat);
     };
     vansterButton.onClick = [this] { auto pat = proc.getPattern(); syra::shiftPattern (pat, -1); proc.setPattern (pat); };
@@ -657,8 +674,49 @@ SyraPanel::SyraPanel (SyraProcessor& p) : proc (p), scopeView (p), grid (p)
     weaveView->setTooltip (u8 ("De tre slingorna som spelas just nu. Starkare färg = högre volym."));
     addAndMakeVisible (*weaveView);
     fliksSeq.accent = flikVav.accent = tarnaButton.accent = &accent;
-    fliksSeq.onClick = [this] { visaFlik (false); };
-    flikVav.onClick  = [this] { visaFlik (true); };
+    fliksSeq.onClick = [this] { visaFlik (0); };
+    flikVav.onClick  = [this] { visaFlik (1); };
+    flikDjavul.onClick = [this] { visaFlik (2); };
+    flikDjavul.accent = &accent;
+    flikDjavul.setTooltip (u8 ("Visa DJÄVUL och GRUND: Devil Fish-moddarna och ett eget sub-baslager."));
+    addAndMakeVisible (flikDjavul);
+
+    // ---- SYRA 2: DJÄVUL
+    kDfFm   = &addKnob (ParamIDs::dffm, "FILTER-FM");
+    kDfSvep = &addKnob (ParamIDs::dfsvep, "ACC-SVEP");
+    kDfMuff = &addKnob (ParamIDs::dfmuff, "MUFFLER");
+    kDfVca  = &addKnob (ParamIDs::dfvca, "VCA-DECAY");
+    kDfFm->slider.setTooltip (u8 ("Ljudet modulerar sitt eget filter i ljudtakt. Från lite skit i kanten till ett skrikande, metalliskt filter."));
+    kDfSvep->slider.setTooltip (u8 ("Hur fort accenterna laddar upp filtret. Mitten = 303. Höger = snabbare, tuggigare wow."));
+    kDfMuff->slider.setTooltip (u8 ("Mjuk klippning efter förstärkaren, som Devil Fish. Fetare och rundare, utan att bli distat."));
+    kDfVca->slider.setTooltip (u8 ("Hur länge tonen klingar. Höger = 303 (lång). Vänster = korta, plockiga toner."));
+    // ---- SYRA 2: GRUND
+    kGrund      = &addKnob (ParamIDs::grund, "GRUND");
+    kGrundTon   = &addKnob (ParamIDs::grundton, "FORM");
+    kGrundLang  = &addKnob (ParamIDs::grundlang, "LÄNGD");
+    kGrundKnapp = &addKnob (ParamIDs::grundknapp, "KNÄPP");
+    kGrundDriv  = &addKnob (ParamIDs::grunddriv, "VÄRME");
+    kGrund->slider.setTooltip (u8 ("Ett eget sub-baslager under syran. Rent och mono, läggs efter disten så botten aldrig blir grumlig."));
+    kGrundTon->slider.setTooltip (u8 ("Vänster = sinus, mitten = triangel, höger = rund fyrkant."));
+    kGrundLang->slider.setTooltip (u8 ("Höger = ligger så länge tonen spelar. Vänster = kort, plockig bas."));
+    kGrundKnapp->slider.setTooltip (u8 ("Knäppen i början av varje ton: ett snabbt tonhöjdsfall och ett litet klick, så basen hörs i små högtalare."));
+    kGrundDriv->slider.setTooltip (u8 ("Värme: lite övertoner så att basen syns i mixen."));
+    grundOktBox.addItemList ({ "0 OKT", "-1 OKT", "-2 OKT" }, 1);
+    grundOktAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, ParamIDs::grundokt, grundOktBox);
+    grundOktBox.setTooltip (u8 ("Hur långt under syran GRUND ligger."));
+    addAndMakeVisible (grundOktBox);
+    diceDjavul.accent = &accent;
+    diceDjavul.onClick = [this] { rollSection (6); };
+    addAndMakeVisible (diceDjavul);
+    // ---- SYRA 2: MIDI
+    midiChip.accent = &accent;
+    midiAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, ParamIDs::midiut, midiChip);
+    midiChip.setTooltip (u8 ("Sekvenserarens toner skickas ut som MIDI, så SYRA kan spela andra maskiner. SÅR på kanal 1, BETSEL 2, LAKE 3."));
+    addAndMakeVisible (midiChip);
+    draMidi.accent = &accent;
+    draMidi.makeFile = [this] { return proc.exportPatternMidi(); };
+    draMidi.setTooltip (u8 ("Dra den här knappen till ett spår i Bitwig: mönstret följer med som en MIDI-fil (fyra varv)."));
+    addAndMakeVisible (draMidi);
     fliksSeq.setTooltip (u8 ("Visa sekvenseraren."));
     flikVav.setTooltip (u8 ("Visa VÄVEN: tre slingor som flätas och löses upp i varandra."));
     addAndMakeVisible (fliksSeq);
@@ -668,7 +726,7 @@ SyraPanel::SyraPanel (SyraProcessor& p) : proc (p), scopeView (p), grid (p)
     addAndMakeVisible (phStrip);
     addAndMakeVisible (grid);
     grid.refresh();
-    visaFlik (false);
+    visaFlik (0);
 
     updateAccent();
     startTimerHz (30);
@@ -785,6 +843,22 @@ void SyraPanel::paint (juce::Graphics& g)
         g.setColour (dim);
         g.drawText (u8 ("SÅR = HUVUDRÖSTEN"), 708, 642, 300, 14, juce::Justification::centredLeft);
     }
+    else if (flik == 2)
+    {
+        card (g, { 14, 462, 1072, 204 }, "DJÄVUL · GRUND", "Devil Fish-moddarna och ett eget sub-lager");
+        g.setFont (syraFont (9.5f, true, 0.15f));
+        g.setColour (dim);
+        g.drawText (u8 ("DJÄVUL"), 26, 500, 300, 14, juce::Justification::centredLeft);
+        g.drawText (u8 ("GRUND"), 362, 500, 300, 14, juce::Justification::centredLeft);
+        g.drawText (u8 ("OKTAV"), 744, 532, 86, 14, juce::Justification::centredLeft);
+        g.setColour (edge);
+        g.drawVerticalLine (344, 504.f, 650.f);
+        g.drawVerticalLine (850, 504.f, 650.f);
+        g.setColour (grey);
+        g.setFont (syraFont (11.f, false));
+        g.drawFittedText (u8 ("Alla rattar i vila = exakt den gamla SYRA.\n\nGRUND läggs efter disten, så botten blir ren även när syran skriker. Prova FILTER-FM med KAVITATION eller FRÄTA 2."),
+                          juce::Rectangle<int> (866, 504, 206, 150), juce::Justification::topLeft, 8);
+    }
     else card (g, { 14, 462, 1072, 204 }, "SEKVENSERARE", "16 steg · följer värdens takt");
 
     // effektgruppernas namn
@@ -863,16 +937,27 @@ void SyraPanel::resized()
     placeKnob (*kSwing,  { 82,  520, 58, 62 });
     placeKnob (*kGate,   { 140, 520, 58, 62 });
     placeKnob (*kTransp, { 198, 520, 58, 62 });
-    vansterButton.setBounds (24, 600, 36, 26);
-    hogerButton.setBounds (64, 600, 36, 26);
-    muteraButton.setBounds (104, 600, 78, 26);
-    rensaButton.setBounds (186, 600, 70, 26);
+    vansterButton.setBounds (24, 594, 36, 26);
+    hogerButton.setBounds (64, 594, 36, 26);
+    muteraButton.setBounds (104, 594, 78, 26);
+    rensaButton.setBounds (186, 594, 70, 26);
+    midiChip.setBounds (24, 626, 92, 26);
+    draMidi.setBounds (120, 626, 136, 26);
     diceSeq.setBounds (1056, 468, 22, 22);
     grid.setBounds (270, 488, 806, 176);
 
     // flikarna
-    fliksSeq.setBounds (858, 468, 90, 22);
-    flikVav.setBounds (952, 468, 90, 22);
+    fliksSeq.setBounds (764, 468, 90, 22);
+    flikVav.setBounds (858, 468, 90, 22);
+    flikDjavul.setBounds (952, 468, 90, 22);
+
+    // DJÄVUL och GRUND (samma kort)
+    for (int i = 0; i < 4; ++i)
+        placeKnob (*std::array<Knob*, 4> { kDfFm, kDfSvep, kDfMuff, kDfVca }[(size_t) i], { 24 + i * 76, 520, 76, 84 });
+    for (int i = 0; i < 5; ++i)
+        placeKnob (*std::array<Knob*, 5> { kGrund, kGrundTon, kGrundLang, kGrundKnapp, kGrundDriv }[(size_t) i], { 360 + i * 76, 520, 76, 84 });
+    grundOktBox.setBounds (744, 548, 86, 26);
+    diceDjavul.setBounds (1056, 468, 22, 22);
 
     // VÄVEN (samma kort som sekvenseraren)
     placeKnob (*kFlata,    { 22,  498, 66, 74 });
@@ -996,6 +1081,18 @@ void SyraPanel::rollSection (int section)
             rnd (ParamIDs::squelch, 0.f, 0.5f);
             rnd (ParamIDs::dubb, 0.f, 0.5f);
             rnd (ParamIDs::brann, 0.f, 0.5f);
+            break;
+        case 6: // DJÄVUL och GRUND
+            setPlain (ParamIDs::dffm, rng.nextFloat() < 0.5f ? 0.f : rng.nextFloat() * 0.6f);
+            rnd (ParamIDs::dfsvep, 0.3f, 0.9f);
+            setPlain (ParamIDs::dfmuff, rng.nextFloat() < 0.4f ? 0.f : rng.nextFloat() * 0.8f);
+            setPlain (ParamIDs::dfvca, rng.nextFloat() < 0.5f ? 1.f : 0.25f + rng.nextFloat() * 0.6f);
+            setPlain (ParamIDs::grund, rng.nextFloat() < 0.35f ? 0.f : 0.25f + rng.nextFloat() * 0.5f);
+            rnd (ParamIDs::grundton, 0.f, 0.7f);
+            setPlain (ParamIDs::grundlang, rng.nextBool() ? 1.f : 0.2f + rng.nextFloat() * 0.6f);
+            rnd (ParamIDs::grundknapp, 0.1f, 0.6f);
+            rnd (ParamIDs::grunddriv, 0.f, 0.5f);
+            setPlain (ParamIDs::grundokt, rng.nextFloat() < 0.75f ? 1.f : 2.f);
             break;
         default: // mönster
         {
@@ -1127,8 +1224,10 @@ void SyraPanel::loadPresetFile()
 }
 
 //==============================================================================
-void SyraPanel::visaFlik (bool vav)
+void SyraPanel::visaFlik (int tab)
 {
+    flik = tab;
+    const bool vav = tab == 1;
     visaVav = vav;
     std::vector<juce::Component*> seq { &seqChip, &vansterButton, &hogerButton, &muteraButton, &rensaButton, &diceSeq, &grid };
     for (auto* k : { kLangd, kSwing, kGate, kTransp }) { seq.push_back (&k->slider); seq.push_back (&k->label); }
@@ -1139,10 +1238,15 @@ void SyraPanel::visaFlik (bool vav)
         vv.push_back (modChip[(size_t) m].get()); vv.push_back (&modFilterBox[(size_t) m]); vv.push_back (&modOktBox[(size_t) m]);
         for (auto* k : { kModNiva[(size_t) m], kModLjus[(size_t) m], kModPan[(size_t) m] }) { vv.push_back (&k->slider); vv.push_back (&k->label); }
     }
-    for (auto* c : seq) c->setVisible (! vav);
-    for (auto* c : vv) c->setVisible (vav);
-    fliksSeq.setAlpha (vav ? 0.55f : 1.f);
-    flikVav.setAlpha (vav ? 1.f : 0.55f);
+    seq.push_back (&midiChip); seq.push_back (&draMidi);
+    std::vector<juce::Component*> dj { &grundOktBox, &diceDjavul };
+    for (auto* k : { kDfFm, kDfSvep, kDfMuff, kDfVca, kGrund, kGrundTon, kGrundLang, kGrundKnapp, kGrundDriv }) { dj.push_back (&k->slider); dj.push_back (&k->label); }
+    for (auto* c : seq) c->setVisible (tab == 0);
+    for (auto* c : vv) c->setVisible (tab == 1);
+    for (auto* c : dj) c->setVisible (tab == 2);
+    fliksSeq.setAlpha (tab == 0 ? 1.f : 0.55f);
+    flikVav.setAlpha (tab == 1 ? 1.f : 0.55f);
+    flikDjavul.setAlpha (tab == 2 ? 1.f : 0.55f);
     repaint();
 }
 
