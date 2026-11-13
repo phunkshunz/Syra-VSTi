@@ -1,7 +1,10 @@
 // SYRA — snabbtest av ljudmotorn, körs i GitHub Actions före paketering.
 // Kollar att alla filter, alla presets och sekvenseraren ger ljud utan NaN eller skenande nivåer.
 #include "../Source/dsp/SyraPresets.h"
+#include "../Source/dsp/SyraVav.h"
 #include <cstdio>
+#include <cmath>
+#include <string>
 
 using namespace syra;
 
@@ -81,6 +84,71 @@ int main() {
         int ons = 0;
         for (auto& e : ev) if (e.on) ++ons;
         check(ons == 16, "16 toner per takt");
+    }
+
+    // SYRA 2: VÄVEN. Tre moduler, allt uppvridet: ändliga nivåer, slingorna ändras,
+    // och samma takt ger samma slingor efter ett hopp i låten.
+    {
+        const auto& presets = factoryPresets();
+        Vav vav;
+        std::mt19937 rng(7);
+        Pattern b = presets[0].sound.pat, l;
+        randomizePattern(l, bankStyle(0), rng);
+        vav.setBase(0, presets[0].sound.pat);
+        vav.setBase(1, b); shiftPattern(b, 1); vav.setBase(1, b);
+        vav.setBase(2, l);
+        VavParams vp; vp.flata = 0.7f; vp.smitta = 1.f; vp.upplosning = 1.f; vp.mutation = 0.8f; vp.minne = 0.3f;
+        vp.on = { true, true, true }; vp.cycleBars = 8;
+        std::array<SyraEngine, 3> eng;
+        std::array<SeqClock, 3> clk;
+        for (int m = 0; m < 3; ++m) {
+            eng[m].prepare(44100); eng[m].setTempo(128);
+            SyraParams p = presets[size_t(m * 7)].sound.p; p.filterType = FilterType(m * 2);
+            eng[m].setParams(p); clk[m].reset();
+        }
+        const double bpm = 128.0; const int blk = 256;
+        std::vector<float> L(blk), R(blk);
+        std::vector<SeqEvent> ev;
+        bool finite = true; float pk = 0.f; int changed = 0;
+        std::string at20;
+        double ppq = 0.0;
+        for (int i = 0; i < int(44100 * 60.0 / bpm * 4 * 24 / blk); ++i) {
+            const double ppqEnd = ppq + blk / 44100.0 * bpm / 60.0;
+            vav.update(ppqEnd / 4.0, vp, bankStyle(0));
+            if (long(ppqEnd / 4.0) == 20 && at20.empty()) at20 = vav.liveOf(1).toString();
+            if (vav.liveOf(0).toString() != presets[0].sound.pat.toString()) ++changed;
+            float mix = 0.f;
+            for (int m = 0; m < 3; ++m) {
+                ev.clear();
+                clk[m].process(blk, 44100, bpm, ppq, true, vav.liveOf(m), 36 + 12 * (m == 1), 0.f, 0.5f, ev);
+                int done = 0;
+                for (auto& e : ev) {
+                    if (e.offset > done) { eng[m].process(L.data() + done, R.data() + done, e.offset - done); done = e.offset; }
+                    if (e.on) eng[m].noteOn(e.note, e.vel); else eng[m].noteOff(e.note);
+                }
+                if (blk > done) eng[m].process(L.data() + done, R.data() + done, blk - done);
+                for (int k = 0; k < blk; ++k) {
+                    if (!std::isfinite(L[k]) || !std::isfinite(R[k])) finite = false;
+                    mix = std::max(mix, std::abs(L[k]) * vav.volumeOf(m));
+                }
+                if (vav.volumeOf(m) < 0.f || vav.volumeOf(m) > 1.001f) finite = false;
+            }
+            pk = std::max(pk, mix);
+            ppq = ppqEnd;
+        }
+        check(finite, "väven: ändliga värden");
+        check(pk > 0.01f && pk <= 1.0f, "väven: nivå");
+        check(changed > 100, "väven: slingorna förändras");
+        // hopp tillbaka till takt 20: samma slinga som förra gången
+        vav.update(20.0, vp, bankStyle(0));
+        check(vav.liveOf(1).toString() == at20, "väven: samma takt ger samma slinga");
+        // allt avstängt: slingan är originalet
+        VavParams off; off.minne = 1.f;
+        vav.invalidate();
+        vav.update(3.0, off, bankStyle(0));
+        int same = 0;
+        for (int k = 0; k < 16; ++k) same += vav.liveOf(0).s[size_t(k)].note == presets[0].sound.pat.s[size_t(k)].note;
+        check(same >= 12, "väven: av = nära originalet");
     }
 
     std::printf("%s (%d fel)\n", fails ? "TESTET MISSLYCKADES" : "Allt OK", fails);

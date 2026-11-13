@@ -4,6 +4,18 @@
 using namespace syra;
 
 static const float kDelayBeats[] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
+static const int kCycleBars[] = { 4, 8, 16, 32 };
+
+static bool samePattern (const Pattern& a, const Pattern& b)
+{
+    if (a.length != b.length) return false;
+    for (size_t k = 0; k < 16; ++k)
+    {
+        const auto& x = a.s[k]; const auto& y = b.s[k];
+        if (x.note != y.note || x.oct != y.oct || x.on != y.on || x.acc != y.acc || x.slide != y.slide) return false;
+    }
+    return true;
+}
 
 //==============================================================================
 juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout()
@@ -84,6 +96,30 @@ juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout(
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::niva, 1 }, u8 ("Nivå"),
         NormalisableRange<float> (-24.f, 6.f, 0.1f), 0.f, AudioParameterFloatAttributes().withLabel ("dB")));
 
+    // SYRA 2: VÄVEN
+    unit (ParamIDs::flata, u8 ("Fläta"), 0.f);
+    unit (ParamIDs::smitta, "Smitta", 0.f);
+    unit (ParamIDs::upplos, u8 ("Upplösning"), 0.f);
+    choice (ParamIDs::upplostakt, u8 ("Upplösning takter"), { "4 TAKTER", "8 TAKTER", "16 TAKTER", "32 TAKTER" }, 2);
+    unit (ParamIDs::mutation, "Mutation", 0.f);
+    unit (ParamIDs::minne, "Minne", 0.5f);
+    const char* modName[3] = { "", "Betsel", "Lake" };
+    for (int m = 1; m < 3; ++m)
+    {
+        const String nm (modName[m]);
+        boolean (ParamIDs::modPa[m], nm + u8 (" på"), false);
+        unit (ParamIDs::modNiva[m], nm + u8 (" nivå"), 0.8f);
+        choice (ParamIDs::modOkt[m], nm + " oktav", { "-1 OKT", "0", "+1 OKT" }, m == 1 ? 2 : 1);
+        choice (ParamIDs::modFilter[m], nm + " filter", { "DIOD", "ETSA", u8 ("FRÄTA"), "KORROSION", u8 ("RÖTA"), "LUT", "OXID" }, m == 1 ? 2 : 5);
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::modLjus[m], 1 }, nm + " ljus",
+            NormalisableRange<float> (-1.f, 1.f), m == 1 ? 0.1f : -0.15f,
+            AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) { return (x >= 0 ? "+" : "") + String (roundToInt (x * 100.f)); })));
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::modPan[m], 1 }, nm + " panorering",
+            NormalisableRange<float> (-1.f, 1.f), m == 1 ? -0.4f : 0.4f,
+            AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) {
+                return std::abs (x) < 0.02f ? String ("C") : (x < 0 ? "L" : "R") + String (roundToInt (std::abs (x) * 100.f)); })));
+    }
+
     return { p.begin(), p.end() };
 }
 
@@ -99,6 +135,53 @@ SyraProcessor::SyraProcessor()
     pattern = factoryPresets()[0].sound.pat;
     audioPattern = pattern;
     currentName = juce::String::fromUTF8 (factoryPresets()[0].name.c_str());
+    regenModules (303);
+}
+
+//==============================================================================
+// VÄVEN: BETSEL och LAKE får egna slingor som är släkt med huvudmönstret.
+// BETSEL = huvudmönstret förskjutet och omskrivet (svarar på SÅR), LAKE = en ny, glesare slinga i samma skala.
+void SyraProcessor::regenModules (juce::uint32 seed)
+{
+    const Pattern main = getPattern();
+    const PatternStyle st = bankStyle (currentBank.load());
+    std::mt19937 rng (seed);
+    Pattern b = main;
+    b.length = 16;
+    shiftPattern (b, 1); shiftPattern (b, 1); shiftPattern (b, 1);
+    mutatePattern (b, st, rng, 6);
+    Pattern l;
+    PatternStyle ls = st;
+    ls.density = juce::jmax (0.35f, st.density - 0.25f);
+    ls.slideP = juce::jmin (0.6f, st.slideP + 0.2f);
+    ls.length = 16;
+    randomizePattern (l, ls, rng);
+    l.length = 16;
+    const juce::SpinLock::ScopedLockType lock (patternLock);
+    modPat[1] = b;
+    modPat[2] = l;
+}
+
+Pattern SyraProcessor::getModPattern (int m) const
+{
+    const juce::SpinLock::ScopedLockType lock (patternLock);
+    return m == 0 ? pattern : modPat[(size_t) juce::jlimit (1, 2, m)];
+}
+
+void SyraProcessor::setModPattern (int m, const Pattern& p)
+{
+    if (m == 0) { setPattern (p); return; }
+    {
+        const juce::SpinLock::ScopedLockType lock (patternLock);
+        modPat[(size_t) juce::jlimit (1, 2, m)] = p;
+    }
+    ++patternVersion;
+}
+
+Pattern SyraProcessor::liveModPattern (int m) const
+{
+    const juce::SpinLock::ScopedLockType lock (patternLock);
+    return livePat[(size_t) juce::jlimit (0, 2, m)];
 }
 
 bool SyraProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -152,6 +235,19 @@ void SyraProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     clock.reset();
     bufL.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.f);
     bufR.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.f);
+    mL.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.f);
+    mR.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.f);
+    for (int m = 0; m < 2; ++m)
+    {
+        modEng[(size_t) m].prepare (sampleRate);
+        modEng[(size_t) m].setUnit (unitSeed * 2654435761u + (juce::uint32) m * 977u + 1u);   // egna komponenter
+        modEng[(size_t) m].setOversampling (juce::roundToInt (v (ParamIDs::kvalitet)) == 1 ? 8 : 4);
+        modEng[(size_t) m].setParams (readParams());
+        modClk[(size_t) m].reset();
+        modTail[(size_t) m] = 0; modWasOn[(size_t) m] = false;
+    }
+    modEvents.reserve (64);
+    vav.invalidate();
     seqEvents.reserve (64);
     events.reserve (256);
 }
@@ -176,15 +272,71 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     hostPlaying.store (playing);
 
     engine.setTempo (bpm);
-    if (const auto u = pendingUnit.exchange (0); u != 0) engine.setUnit (u);
-    engine.setOversampling (juce::roundToInt (v (ParamIDs::kvalitet)) == 1 ? 8 : 4);
-    engine.setParams (readParams());
+    if (const auto u = pendingUnit.exchange (0); u != 0)
+    {
+        engine.setUnit (u);
+        for (int m = 0; m < 2; ++m) modEng[(size_t) m].setUnit (u * 2654435761u + (juce::uint32) m * 977u + 1u);
+    }
+    const int os = juce::roundToInt (v (ParamIDs::kvalitet)) == 1 ? 8 : 4;
+    engine.setOversampling (os);
+    const SyraParams mainP = readParams();
 
-    {   // mönstret kopieras utan att ljudtråden kan låsas fast
+    std::array<Pattern, 3> base;
+    {   // mönstren kopieras utan att ljudtråden kan låsas fast
         const juce::SpinLock::ScopedTryLockType lock (patternLock);
-        if (lock.isLocked()) audioPattern = pattern;
+        if (lock.isLocked())
+        {
+            audioPattern = pattern;
+            base[1] = modPat[1]; base[2] = modPat[2];
+        }
+        else { base[1] = baseSeen[1]; base[2] = baseSeen[2]; }
     }
     audioPattern.length = juce::jlimit (1, 16, juce::roundToInt (v (ParamIDs::seqlangd)));
+    base[0] = audioPattern;
+
+    // ---- VÄVEN
+    VavParams vp;
+    vp.flata = v (ParamIDs::flata);
+    vp.smitta = v (ParamIDs::smitta);
+    vp.upplosning = v (ParamIDs::upplos);
+    vp.cycleBars = kCycleBars[juce::jlimit (0, 3, juce::roundToInt (v (ParamIDs::upplostakt)))];
+    vp.mutation = v (ParamIDs::mutation);
+    vp.minne = v (ParamIDs::minne);
+    vp.on = { true, v (ParamIDs::modPa[1]) > 0.5f, v (ParamIDs::modPa[2]) > 0.5f };
+    vp.seed = unitSeed;
+    const bool weave = vp.on[1] || vp.on[2] || vp.mutation > 0.001f || vp.upplosning > 0.001f;
+    bool baseChanged = false;
+    for (int m = 0; m < 3; ++m)
+        if (! samePattern (base[(size_t) m], baseSeen[(size_t) m]))
+        {
+            baseSeen[(size_t) m] = base[(size_t) m];
+            vav.setBase (m, base[(size_t) m]);
+            baseChanged = true;
+        }
+    if (baseChanged || weave != weaveWasActive) vav.invalidate();
+    weaveWasActive = weave;
+    // takten vid blockets slut: en ny takts första steg spelar redan med den nya takten
+    const double ppqEnd = ppq + (double) n / sr * bpm / 60.0;
+    if (weave) vav.update (juce::jmax (0.0, ppqEnd) / 4.0, vp, bankStyle (currentBank.load()));
+
+    Pattern mainPat = audioPattern;
+    if (weave)
+    {
+        mainPat = vav.liveOf (0);
+        mainPat.length = audioPattern.length;
+    }
+    // SMITTA: förra aktiva modulens volym öppnar filtret (LAKE -> SÅR, SÅR -> BETSEL, BETSEL -> LAKE)
+    auto prevActive = [&] (int m) { for (int k = 1; k < 3; ++k) { const int q = (m + 3 - k) % 3; if (vp.on[(size_t) q]) return q; } return -1; };
+    {
+        SyraParams p0 = mainP;
+        if (weave)
+        {
+            const int pm = prevActive (0);
+            if (pm >= 0) p0.cutoff = juce::jlimit (0.f, 1.f, p0.cutoff + vp.smitta * 0.45f * modEnv[(size_t) pm]);
+            p0.volume *= vav.volumeOf (0);
+        }
+        engine.setParams (p0);
+    }
 
     const bool seqOn = v (ParamIDs::seqpa) > 0.5f;
     events.clear();
@@ -193,6 +345,8 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     {
         events.push_back ({ 0, 2, 0, 0 });
         clock.reset();
+        for (auto& c : modClk) c.reset();
+        for (auto& e : modEng) e.allNotesOff();
         prevSeqOn = seqOn;
     }
 
@@ -214,11 +368,11 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             events.push_back ({ off, 2, 0, 0 });
     }
 
+    const int root = rootKey.load() + juce::roundToInt (v (ParamIDs::transp));
     if (seqOn)
     {
         seqEvents.clear();
-        const int root = rootKey.load() + juce::roundToInt (v (ParamIDs::transp));
-        clock.process (n, sr, bpm, ppq, playing, audioPattern, root, v (ParamIDs::swing), v (ParamIDs::gate), seqEvents);
+        clock.process (n, sr, bpm, ppq, playing, mainPat, root, v (ParamIDs::swing), v (ParamIDs::gate), seqEvents);
         for (const auto& e : seqEvents) events.push_back ({ e.offset, e.on ? 1 : 0, e.note, e.vel });
         currentStep.store (clock.currentStep());
     }
@@ -226,19 +380,106 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     std::stable_sort (events.begin(), events.end(), [] (const Ev& a, const Ev& b) { return a.offset < b.offset; });
 
-    int done = 0;
-    for (const auto& e : events)
+    auto render = [] (SyraEngine& eng, float* L, float* R, int count, const std::vector<Ev>& evs)
     {
-        if (e.offset > done)
+        int done = 0;
+        for (const auto& e : evs)
         {
-            engine.process (bufL.data() + done, bufR.data() + done, e.offset - done);
-            done = e.offset;
+            if (e.offset > done)
+            {
+                eng.process (L + done, R + done, e.offset - done);
+                done = e.offset;
+            }
+            if (e.kind == 1) eng.noteOn (e.note, e.vel);
+            else if (e.kind == 0) eng.noteOff (e.note);
+            else eng.allNotesOff();
         }
-        if (e.kind == 1) engine.noteOn (e.note, e.vel);
-        else if (e.kind == 0) engine.noteOff (e.note);
-        else engine.allNotesOff();
+        if (count > done) eng.process (L + done, R + done, count - done);
+    };
+    render (engine, bufL.data(), bufR.data(), n, events);
+
+    auto peakOf = [n] (const float* L, const float* R)
+    {
+        float pk = 0.f;
+        for (int i = 0; i < n; ++i) pk = juce::jmax (pk, std::abs (L[i]), std::abs (R[i]));
+        return pk;
+    };
+    const float envDecay = std::exp (-(float) n / (0.12f * (float) sr));
+    modEnv[0] = juce::jmax (juce::jmin (1.f, peakOf (bufL.data(), bufR.data()) * 2.2f), modEnv[0] * envDecay);
+    modLevel[0].store (weave ? vav.volumeOf (0) : 1.f);
+    modStep[0].store (currentStep.load());
+
+    // ---- BETSEL och LAKE
+    if ((int) mL.size() < n) { mL.resize ((size_t) n); mR.resize ((size_t) n); }
+    for (int m = 1; m < 3; ++m)
+    {
+        auto& eng = modEng[(size_t) m - 1];
+        auto& clk = modClk[(size_t) m - 1];
+        const bool on = vp.on[(size_t) m] && seqOn;
+        int& tail = modTail[(size_t) m - 1];
+        bool& wasOn = modWasOn[(size_t) m - 1];
+        if (! on)
+        {
+            modStep[(size_t) m].store (-1);
+            modLevel[(size_t) m].store (0.f);
+            if (wasOn) { eng.allNotesOff(); clk.reset(); tail = (int) (sr * 3.0); wasOn = false; }
+            if (tail <= 0) { modEnv[(size_t) m] = 0.f; continue; }
+            tail -= n;
+        }
+        else wasOn = true;
+
+        SyraParams pm = mainP;
+        pm.filterType = (FilterType) juce::jlimit (0, (int) FilterType::Count - 1, juce::roundToInt (v (ParamIDs::modFilter[m])));
+        float cut = pm.cutoff + 0.35f * v (ParamIDs::modLjus[m]);
+        const int pv = prevActive (m);
+        if (pv >= 0) cut += vp.smitta * 0.45f * modEnv[(size_t) pv];
+        pm.cutoff = juce::jlimit (0.f, 1.f, cut);
+        pm.volume *= v (ParamIDs::modNiva[m]) * (on ? vav.volumeOf (m) : 1.f);
+        eng.setTempo (bpm);
+        eng.setOversampling (os);
+        eng.setParams (pm);
+
+        events.clear();
+        if (on)
+        {
+            modEvents.clear();
+            const int okt = juce::roundToInt (v (ParamIDs::modOkt[m])) - 1;
+            Pattern lp = vav.liveOf (m);
+            lp.length = 16;
+            clk.process (n, sr, bpm, ppq, playing, lp, root + 12 * okt, v (ParamIDs::swing), v (ParamIDs::gate), modEvents);
+            for (const auto& e : modEvents) events.push_back ({ e.offset, e.on ? 1 : 0, e.note, e.vel });
+            modStep[(size_t) m].store (clk.currentStep());
+            modLevel[(size_t) m].store (vav.volumeOf (m));
+        }
+        render (eng, mL.data(), mR.data(), n, events);
+        modEnv[(size_t) m] = juce::jmax (juce::jmin (1.f, peakOf (mL.data(), mR.data()) * 2.2f), modEnv[(size_t) m] * envDecay);
+
+        // panorering (balans för en stereokälla)
+        const float pan = v (ParamIDs::modPan[m]);
+        const float gl = pan > 0.f ? 1.f - pan : 1.f, gr = pan < 0.f ? 1.f + pan : 1.f;
+        for (int i = 0; i < n; ++i)
+        {
+            bufL[(size_t) i] += mL[(size_t) i] * gl;
+            bufR[(size_t) i] += mR[(size_t) i] * gr;
+        }
     }
-    if (n > done) engine.process (bufL.data() + done, bufR.data() + done, n - done);
+    if (weave)
+    {   // det som spelas just nu, åt panelen
+        const juce::SpinLock::ScopedTryLockType lock (patternLock);
+        if (lock.isLocked()) for (int m = 0; m < 3; ++m) livePat[(size_t) m] = vav.liveOf (m);
+    }
+    else
+    {
+        const juce::SpinLock::ScopedTryLockType lock (patternLock);
+        if (lock.isLocked()) { livePat[0] = audioPattern; livePat[1] = base[1]; livePat[2] = base[2]; }
+    }
+    // tre röster kan bli varma: en mjuk gräns på summan
+    if (vp.on[1] || vp.on[2])
+        for (int i = 0; i < n; ++i)
+        {
+            bufL[(size_t) i] = std::tanh (bufL[(size_t) i] * 0.9f) / 0.9f;
+            bufR[(size_t) i] = std::tanh (bufR[(size_t) i] * 0.9f) / 0.9f;
+        }
 
     const int outs = buffer.getNumChannels();
     if (outs >= 2)
@@ -326,6 +567,7 @@ void SyraProcessor::loadSound (const SyraSound& s)
     setParam (ParamIDs::swing, s.swing);            setParam (ParamIDs::gate, s.gate);
     setParam (ParamIDs::transp, (float) s.transpose);
     setPattern (s.pat);
+    regenModules ((juce::uint32) juce::String (s.pat.toString()).hashCode());
 }
 
 SyraSound SyraProcessor::currentSound() const
@@ -389,6 +631,8 @@ juce::ValueTree SyraProcessor::stateWithPattern()
     state.setProperty ("namn", currentName, nullptr);
     state.setProperty ("monster", juce::String (getPattern().toString()), nullptr);
     state.setProperty ("rot", rootKey.load(), nullptr);
+    state.setProperty ("monster2", juce::String (getModPattern (1).toString()), nullptr);
+    state.setProperty ("monster3", juce::String (getModPattern (2).toString()), nullptr);
     return state;
 }
 
@@ -407,6 +651,18 @@ void SyraProcessor::restoreFrom (const juce::ValueTree& tree)
         const juce::SpinLock::ScopedLockType lock (patternLock);
         pattern = p;
     }
+    bool hadMods = false;
+    for (int m = 1; m < 3; ++m)
+    {
+        Pattern mp;
+        if (mp.fromString (tree.getProperty (m == 1 ? "monster2" : "monster3", "").toString().toStdString()))
+        {
+            const juce::SpinLock::ScopedLockType lock (patternLock);
+            modPat[(size_t) m] = mp;
+            hadMods = true;
+        }
+    }
+    if (! hadMods) regenModules ((juce::uint32) tree.getProperty ("monster", "").toString().hashCode());
     apvts.replaceState (tree);
     apvts.state.setProperty ("enhet", (int) unitSeed, nullptr);   // presets har ingen egen maskin: behåll denna
     ++patternVersion;

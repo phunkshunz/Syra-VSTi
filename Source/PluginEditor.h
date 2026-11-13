@@ -139,6 +139,19 @@ private:
 };
 
 //==============================================================================
+// VÄVEN: de tre slingorna som spelas just nu, en rad per modul. Ljusstyrkan är modulens volym.
+class WeaveView : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    explicit WeaveView (SyraProcessor& p) : proc (p) { startTimerHz (24); }
+    void paint (juce::Graphics&) override;
+    juce::Colour accent { SyraColours::acid };
+private:
+    void timerCallback() override { repaint(); }
+    SyraProcessor& proc;
+};
+
+//==============================================================================
 struct Knob
 {
     juce::Slider slider;
@@ -186,6 +199,17 @@ private:
     Knob *kAccent{}, *kWow{}, *kSlide{};
     Knob *kDist{}, *kDistGrad{}, *kDistTon{}, *kDelay{}, *kDelayFb{}, *kDelayTon{}, *kRum{}, *kRumStorlek{}, *kNiva{};
     Knob *kLangd{}, *kSwing{}, *kGate{}, *kTransp{};
+    // VÄVEN
+    Knob *kFlata{}, *kSmitta{}, *kUpplos{}, *kMutation{}, *kMinne{};
+    std::array<Knob*, 3> kModNiva {}, kModLjus {}, kModPan {};
+    std::array<std::unique_ptr<Chip>, 3> modChip;
+    std::array<juce::ComboBox, 3> modFilterBox, modOktBox;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 3> modChipAtt;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>, 3> modFilterAtt, modOktAtt;
+    juce::ComboBox upplosTaktBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> upplosTaktAtt;
+    PanelButton tarnaButton { "NYA SLINGOR", PanelButton::Small };
+    std::unique_ptr<WeaveView> weaveView;
 
     ScopeView scopeView;
     PhStrip phStrip;

@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "dsp/SyraPresets.h"
+#include "dsp/SyraVav.h"
 #include <array>
 #include <atomic>
 
@@ -51,6 +52,20 @@ namespace ParamIDs
     inline constexpr const char* transp    = "transp";
     // Ut
     inline constexpr const char* niva      = "niva";
+    // SYRA 2: VÄVEN (tre moduler: SÅR = huvudrösten, BETSEL och LAKE)
+    inline constexpr const char* flata     = "flata";
+    inline constexpr const char* smitta    = "smitta";
+    inline constexpr const char* upplos    = "upplos";
+    inline constexpr const char* upplostakt= "upplostakt";
+    inline constexpr const char* mutation  = "mutation";
+    inline constexpr const char* minne     = "minne";
+    // per modul (index 1 = BETSEL, 2 = LAKE)
+    inline constexpr const char* modPa[3]     = { nullptr, "betselpa",     "lakepa" };
+    inline constexpr const char* modNiva[3]   = { nullptr, "betselniva",   "lakeniva" };
+    inline constexpr const char* modOkt[3]    = { nullptr, "betselokt",    "lakeokt" };
+    inline constexpr const char* modFilter[3] = { nullptr, "betselfilter", "lakefilter" };
+    inline constexpr const char* modLjus[3]   = { nullptr, "betselljus",   "lakeljus" };
+    inline constexpr const char* modPan[3]    = { nullptr, "betselpan",    "lakepan" };
 }
 
 class SyraProcessor : public juce::AudioProcessor
@@ -109,6 +124,14 @@ public:
     std::atomic<bool> hostPlaying { false };
     std::atomic<float> outLevel { 0.f };
 
+    // --- SYRA 2: modulernas slingor (1 = BETSEL, 2 = LAKE; 0 är huvudmönstret) ---
+    syra::Pattern getModPattern (int m) const;
+    void setModPattern (int m, const syra::Pattern& p);
+    void regenModules (juce::uint32 seed);          // nya slingor åt BETSEL och LAKE ur huvudmönstret
+    std::array<std::atomic<int>, 3> modStep {};     // spelande steg per modul (för panelen)
+    std::array<std::atomic<float>, 3> modLevel {};  // modulernas volym just nu (UPPLÖSNING)
+    syra::Pattern liveModPattern (int m) const;     // slingan som faktiskt spelas just nu (efter fläta/mutation)
+
     int currentProgram = 0;
 
 private:
@@ -132,6 +155,20 @@ private:
     std::vector<float> bufL, bufR;
     double sr = 44100.0;
     bool prevSeqOn = true;
+
+    // VÄVEN
+    std::array<syra::SyraEngine, 2> modEng;     // BETSEL, LAKE
+    std::array<syra::SeqClock, 2> modClk;
+    std::array<syra::Pattern, 3> modPat;        // [1], [2] används (GUI-sidan)
+    std::array<syra::Pattern, 3> baseSeen;      // det väven senast fick som original
+    std::array<syra::Pattern, 3> livePat;       // kopia åt panelen
+    syra::Vav vav;
+    std::array<float, 3> modEnv {};
+    std::array<int, 2> modTail {};
+    std::array<bool, 2> modWasOn {};
+    std::vector<float> mL, mR;
+    std::vector<syra::SeqEvent> modEvents;
+    bool weaveWasActive = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SyraProcessor)
 };

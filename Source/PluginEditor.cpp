@@ -3,7 +3,7 @@
 
 using namespace SyraColours;
 
-static constexpr int kW = 1100, kH = 676;   // kompakt (förut 1180 x 792)
+static constexpr int kW = 1100, kH = 826;   // SYRA 2: VÄVEN under sekvenseraren
 
 static juce::String u8 (const char* s) { return sprak::trU (s); }
 
@@ -598,6 +598,49 @@ SyraPanel::SyraPanel (SyraProcessor& p) : proc (p), scopeView (p), grid (p)
     vansterButton.setTooltip (u8 ("Flytta mönstret ett steg åt vänster."));
     hogerButton.setTooltip (u8 ("Flytta mönstret ett steg åt höger."));
 
+    // VÄVEN
+    kFlata    = &addKnob (ParamIDs::flata, "FLÄTA");
+    kSmitta   = &addKnob (ParamIDs::smitta, "SMITTA");
+    kUpplos   = &addKnob (ParamIDs::upplos, "UPPLÖSNING");
+    kMutation = &addKnob (ParamIDs::mutation, "MUTATION");
+    kMinne    = &addKnob (ParamIDs::minne, "MINNE");
+    kFlata->slider.setTooltip (u8 ("Slingorna byter steg med varandra: SÅR spelar ibland BETSELs toner, BETSEL LAKEs, LAKE SÅRs. Samma takt byter alltid samma steg."));
+    kSmitta->slider.setTooltip (u8 ("En moduls volym öppnar nästa moduls filter. SÅR smittar BETSEL, BETSEL smittar LAKE, LAKE smittar SÅR."));
+    kUpplos->slider.setTooltip (u8 ("Modulerna tonar in och ut i en långsam cirkel, och den som tonar ut lånar allt fler steg av den som tar över. Slingorna försvinner i varandra."));
+    kMutation->slider.setTooltip (u8 ("Slingorna skriver om sig själva lite varje takt. Samma ställe i låten låter alltid likadant."));
+    kMinne->slider.setTooltip (u8 ("Hur starkt slingorna dras tillbaka mot originalet. Högt = de hittar hem. Lågt = de vandrar iväg."));
+    upplosTaktBox.addItemList ({ "4 T", "8 T", "16 T", "32 T" }, 1);
+    upplosTaktAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, ParamIDs::upplostakt, upplosTaktBox);
+    upplosTaktBox.setTooltip (u8 ("Hur lång ett varv i UPPLÖSNINGEN är, i takter."));
+    addAndMakeVisible (upplosTaktBox);
+    const char* modNames[3] = { "", "BETSEL", "LAKE" };
+    for (int m = 1; m < 3; ++m)
+    {
+        modChip[(size_t) m] = std::make_unique<Chip> (modNames[m]);
+        modChipAtt[(size_t) m] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, ParamIDs::modPa[m], *modChip[(size_t) m]);
+        modChip[(size_t) m]->setTooltip (m == 1 ? u8 ("BETSEL: en andra 303 med en egen slinga som svarar på SÅR.")
+                                                : u8 ("LAKE: en tredje 303 med en glesare slinga som ligger och gnager under."));
+        addAndMakeVisible (*modChip[(size_t) m]);
+        modFilterBox[(size_t) m].addItemList ({ "DIOD", "ETSA", u8 ("FRÄTA"), "KORROSION", u8 ("RÖTA"), "LUT", "OXID" }, 1);
+        modFilterAtt[(size_t) m] = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, ParamIDs::modFilter[m], modFilterBox[(size_t) m]);
+        addAndMakeVisible (modFilterBox[(size_t) m]);
+        modOktBox[(size_t) m].addItemList ({ "-1 OKT", "0 OKT", "+1 OKT" }, 1);
+        modOktAtt[(size_t) m] = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, ParamIDs::modOkt[m], modOktBox[(size_t) m]);
+        addAndMakeVisible (modOktBox[(size_t) m]);
+        kModNiva[(size_t) m] = &addKnob (ParamIDs::modNiva[m], "NIVÅ");
+        kModLjus[(size_t) m] = &addKnob (ParamIDs::modLjus[m], "LJUS");
+        kModPan[(size_t) m]  = &addKnob (ParamIDs::modPan[m], "PAN");
+        kModLjus[(size_t) m]->slider.getProperties().set ("bipolar", true);
+        kModPan[(size_t) m]->slider.getProperties().set ("bipolar", true);
+        kModLjus[(size_t) m]->slider.setTooltip (u8 ("Modulens filter, ljusare eller mörkare än huvudrösten."));
+    }
+    tarnaButton.onClick = [this] { proc.regenModules ((juce::uint32) rng.nextInt()); };
+    tarnaButton.setTooltip (u8 ("Nya slingor åt BETSEL och LAKE, släkt med mönstret du har."));
+    addAndMakeVisible (tarnaButton);
+    weaveView = std::make_unique<WeaveView> (proc);
+    weaveView->setTooltip (u8 ("De tre slingorna som spelas just nu. Starkare färg = högre volym."));
+    addAndMakeVisible (*weaveView);
+
     addAndMakeVisible (scopeView);
     addAndMakeVisible (phStrip);
     addAndMakeVisible (grid);
@@ -712,6 +755,10 @@ void SyraPanel::paint (juce::Graphics& g)
     card (g, { 654, 258, 168, 196 }, "ACCENT", "");
     card (g, { 830, 258, 256, 196 }, "EFFEKTER", "");
     card (g, { 14, 462, 1072, 204 }, "SEKVENSERARE", "16 steg · följer värdens takt");
+    card (g, { 14, 674, 1072, 144 }, "VÄVEN", "tre slingor som flätas och löses upp i varandra");
+    g.setFont (syraFont (9.5f, true, 0.15f));
+    g.setColour (dim);
+    g.drawText (u8 ("SÅR = HUVUDRÖSTEN OVAN"), 708, 680, 300, 14, juce::Justification::centredLeft);
 
     // effektgruppernas namn
     g.setFont (syraFont (9.5f, true, 0.15f));
@@ -794,6 +841,71 @@ void SyraPanel::resized()
     rensaButton.setBounds (186, 600, 70, 26);
     diceSeq.setBounds (1056, 468, 22, 22);
     grid.setBounds (270, 488, 806, 176);
+
+    // VÄVEN
+    placeKnob (*kFlata,    { 22,  702, 66, 74 });
+    placeKnob (*kSmitta,   { 88,  702, 66, 74 });
+    placeKnob (*kUpplos,   { 154, 702, 78, 74 });
+    placeKnob (*kMutation, { 232, 702, 70, 74 });
+    placeKnob (*kMinne,    { 302, 702, 62, 74 });
+    upplosTaktBox.setBounds (154, 782, 78, 22);
+    tarnaButton.setBounds (240, 782, 120, 22);
+    weaveView->setBounds (374, 700, 324, 106);
+    for (int m = 1; m < 3; ++m)
+    {
+        const int y = 698 + (m - 1) * 58;
+        modChip[(size_t) m]->setBounds (708, y + 14, 74, 26);
+        modFilterBox[(size_t) m].setBounds (786, y + 4, 104, 22);
+        modOktBox[(size_t) m].setBounds (786, y + 30, 104, 22);
+        placeKnob (*kModNiva[(size_t) m], { 894, y, 60, 56 });
+        placeKnob (*kModLjus[(size_t) m], { 954, y, 60, 56 });
+        placeKnob (*kModPan[(size_t) m],  { 1014, y, 60, 56 });
+    }
+}
+
+//==============================================================================
+void WeaveView::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat();
+    g.setColour (SyraColours::well);
+    g.fillRoundedRectangle (b, 6.f);
+    const juce::Colour cols[3] = { accent, juce::Colour (0xffff7a2a), juce::Colour (0xff35d0c8) };
+    const char* names[3] = { "SÅR", "BETSEL", "LAKE" };
+    const float rowH = (b.getHeight() - 8.f) / 3.f;
+    const float x0 = 52.f, cw = (b.getWidth() - x0 - 6.f) / 16.f;
+    for (int m = 0; m < 3; ++m)
+    {
+        const auto pat = proc.liveModPattern (m);
+        const float lvl = proc.modLevel[(size_t) m].load();
+        const int step = proc.modStep[(size_t) m].load();
+        const float y = 4.f + rowH * (float) m;
+        g.setFont (syraFont (9.5f, true, 0.12f));
+        g.setColour (cols[m].withAlpha (0.35f + 0.65f * juce::jlimit (0.f, 1.f, lvl)));
+        g.drawText (juce::String::fromUTF8 (names[m]), 6, (int) y, 46, (int) rowH, juce::Justification::centredLeft);
+        for (int k = 0; k < 16; ++k)
+        {
+            const auto r = juce::Rectangle<float> (x0 + cw * (float) k + 1.f, y + 3.f, cw - 2.f, rowH - 6.f);
+            const auto& s = pat.s[(size_t) k];
+            if (s.on && lvl > 0.001f)
+            {
+                const float hgt = 0.35f + 0.65f * (float) (s.note + 12 * (s.oct + 1)) / 36.f;
+                auto cell = r.withTrimmedTop (r.getHeight() * (1.f - hgt));
+                g.setColour (cols[m].withAlpha ((s.acc ? 0.95f : 0.55f) * (0.2f + 0.8f * lvl)));
+                g.fillRoundedRectangle (cell, 2.f);
+                if (s.slide) { g.setColour (cols[m].withAlpha (0.6f * lvl)); g.fillRect (cell.getRight(), cell.getY(), 2.f, 2.f); }
+            }
+            else
+            {
+                g.setColour (SyraColours::edge);
+                g.fillRoundedRectangle (r.withTrimmedTop (r.getHeight() - 3.f), 1.f);
+            }
+            if (k == step)
+            {
+                g.setColour (SyraColours::white.withAlpha (0.8f));
+                g.drawRoundedRectangle (r, 2.f, 1.f);
+            }
+        }
+    }
 }
 
 //==============================================================================
@@ -990,6 +1102,7 @@ void SyraPanel::updateAccent()
     lnf.accent = accent;
     scopeView.accent = accent;
     grid.accent = accent;
+    if (weaveView != nullptr) weaveView->accent = accent;
     phStrip.ph = ph;
     scopeView.phText = "pH " + juce::String (ph, 1);
     lastPh = ph;
