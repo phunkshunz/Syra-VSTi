@@ -24,7 +24,8 @@ inline float ftanh(float x) {
 
 inline float flushDenorm(float x) { return std::fabs(x) < 1.0e-20f ? 0.f : x; }
 
-enum class FilterType : int { Diod = 0, Etsa, Frata, Korrosion, Rota, Lut, Oxid, Count };
+// SYRA 2: FRÄTA 2, KAVITATION, SYRADIMMA och JÄSNING läggs till sist (gamla projekt behåller sina filter)
+enum class FilterType : int { Diod = 0, Etsa, Frata, Korrosion, Rota, Lut, Oxid, Frata2, Kavitation, Syradimma, Jasning, Count };
 
 inline const char* filterName(FilterType t) {
     switch (t) {
@@ -35,6 +36,10 @@ inline const char* filterName(FilterType t) {
         case FilterType::Rota:      return "RÖTA";
         case FilterType::Lut:       return "LUT";
         case FilterType::Oxid:      return "OXID";
+        case FilterType::Frata2:    return "FRÄTA 2";
+        case FilterType::Kavitation:return "KAVITATION";
+        case FilterType::Syradimma: return "SYRADIMMA";
+        case FilterType::Jasning:   return "JÄSNING";
         default:                    return "?";
     }
 }
@@ -168,6 +173,9 @@ public:
         diode.reset(); moog.reset(); svfA.reset(); svfB.reset();
         chLp = chBp = 0; comb.fill(0.f); combPos = 0; holdCount = 0; holdVal = 0;
         dc.reset(); lastOut = 0;
+        diode2.reset(); dc2.reset(); fold = 0; bub = 0; bubCut = 0; fm = 0;
+        for (auto& a : ap) a = 0.f;
+        apFb = 0; mist = 0; yeast = 0; yeastT = 0; yeastCount = 0;
     }
 
     void setType(FilterType t) {
@@ -255,6 +263,76 @@ public:
                 y = (chLp + 0.35f * chBp) * 0.7f;
                 break;
             }
+            case FilterType::Frata2: {
+                // FRÄTA 2: syran äter inne i slingan. Utgången viks och skickas tillbaka in i stegen,
+                // så resonansen skriker, viks och föder nya toner som filtret sen stämmer in sig på.
+                diode.setG(gDiod(fcHz));
+                const float d = 3.f + drive * 9.f;
+                const float back = std::sin(fold * d) * (0.7f + 1.3f * reso) + 0.25f * fold * fold;
+                const float y0 = diode.process(x - back, diodeK(reso, 13.5f), 1.3f + drive * 2.2f);
+                fold = flushDenorm(dc2.process(y0));
+                y = ftanh(dc.process(y0 + 0.35f * std::sin(y0 * d * 0.5f)) * 1.25f) * 0.9f;
+                break;
+            }
+            case FilterType::Kavitation: {
+                // KAVITATION: bubblor som imploderar i resonansen. Filtret frekvensmodulerar sig självt med sitt
+                // bandpass, och när resonansen svänger starkt föds bubblor: korta knallar som slår ner frekvensen.
+                const float lvl = std::fabs(fm);
+                rng = rng * 1664525u + 1013904223u;
+                const float r = float(rng >> 8) * (1.f / 16777216.f);
+                const float chance = (0.00015f + 0.003f * drive) * (0.3f + 5.f * lvl * reso);
+                if (r < chance) { bub = 0.6f + 0.8f * float((rng >> 3) & 255) / 255.f; bubCut = 0.5f + 0.5f * r / std::max(chance, 1e-9f); }
+                bub *= 0.9965f;
+                const float fmOct = fm * (0.6f + drive * 2.6f) - bub * bubCut * 2.2f;
+                const float fc2 = clampf(fcHz * std::exp2(clampf(fmOct, -4.f, 3.f)), 20.f, 0.40f * fsOS);
+                const float g2 = std::tan(kPi * fc2 / fsOS);
+                float lp, bp, hp;
+                const float k = clampf(2.f - reso * 1.97f - bub * 0.3f, 0.015f, 2.f);
+                svfA.process(ftanh(x * (1.f + drive * 1.5f)) + bub * 0.04f * (r - 0.5f), g2, k, lp, bp, hp);
+                fm = flushDenorm(ftanh(bp * 1.5f));
+                // en andra, mörkare pol rundar av
+                float lp2, bp2, hp2;
+                svfB.process(lp, g2 * 1.4f, 1.3f, lp2, bp2, hp2);
+                y = ftanh((lp2 + 0.3f * bp) * 0.8f) * 0.34f;
+                break;
+            }
+            case FilterType::Syradimma: {
+                // SYRADIMMA: en 24 dB-stege med en dimma av allpassfilter runt sig. Resonansen smetas ut till
+                // ett spöklikt, svävande kamfilter som glider med envelopet.
+                const float lp = moog.process(x, g, reso * 3.3f, 0.9f + drive * 1.8f);
+                rng = rng * 1664525u + 1013904223u;
+                mist += ((float(rng >> 8) * (1.f / 8388608.f) - 1.f) - mist) * 0.00002f;   // långsamt fladder
+                const float fa = clampf(fcHz * (0.55f + 1.2f * aux) * (1.f + 0.25f * mist), 30.f, 0.35f * fsOS);
+                const float t = std::tan(kPi * fa / fsOS);
+                const float a = (t - 1.f) / (t + 1.f);
+                float u = lp + apFb * (0.35f + 0.55f * reso);
+                for (auto& z : ap) {           // sex första ordningens allpass i rad
+                    const float yA = a * u + z;
+                    z = flushDenorm(u - a * yA);
+                    u = yA;
+                }
+                apFb = flushDenorm(ftanh(u));
+                y = (lp * 0.65f + u * (0.45f + 0.3f * drive)) * 0.36f;
+                break;
+            }
+            case FilterType::Jasning: {
+                // JÄSNING: tonen börjar ren och jäser när den klingar av. Ju lägre envelopet är, desto mer
+                // gungar frekvensen och desto mer växer en andra, sur topp fram bredvid den första.
+                const float rot = 0.25f + 0.75f * std::sqrt(1.f - clampf(aux, 0.f, 1.f));   // jäser redan under tonen
+                if (--yeastCount <= 0) {
+                    rng = rng * 1664525u + 1013904223u;
+                    yeastT = float(rng >> 8) * (1.f / 8388608.f) - 1.f;
+                    yeastCount = int(fsOS * (0.03f + 0.09f * float((rng >> 4) & 255) / 255.f));
+                }
+                yeast += (yeastT - yeast) * (60.f / fsOS);
+                const float wob = std::exp2(yeast * rot * (0.5f + 0.9f * drive));
+                diode.setG(gDiod(fcHz * wob));
+                const float y0 = diode.process(x, diodeK(clampf(reso * (0.75f + 0.3f * rot), 0.f, 1.f), 16.8f), 1.2f + drive * 2.f);
+                diode2.setG(gDiod(fcHz * wob * (1.5f + 0.12f * yeast)));
+                const float y1 = diode2.process(x, diodeK(clampf(reso * (0.5f + 0.6f * rot), 0.f, 1.f), 15.f), 1.6f + drive * 2.f);
+                y = (y0 * 1.5f + y1 * rot * 1.8f) * (1.f - 0.2f * rot);
+                break;
+            }
             default: break;
         }
         return y;
@@ -271,8 +349,13 @@ private:
     static constexpr int kCombSize = 8192;
     float fsOS = 176400.f;
     FilterType type = FilterType::Diod;
-    DiodeLadder diode;
+    DiodeLadder diode, diode2;
     MoogLadder moog;
+    DCBlock dc2;
+    std::array<float, 6> ap {};
+    float fold = 0, bub = 0, bubCut = 0, fm = 0, apFb = 0, mist = 0, yeast = 0, yeastT = 0;
+    int yeastCount = 0;
+    uint32_t rng = 0x1234567u;
     SVF svfA, svfB;
     DCBlock dc;
     float chLp = 0, chBp = 0;

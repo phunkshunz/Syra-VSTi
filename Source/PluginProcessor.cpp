@@ -51,7 +51,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout(
     unit (ParamIDs::bredd, "Bredd", 0.8f);
 
     // FILTER
-    choice (ParamIDs::filtertyp, "Filter", { "DIOD", "ETSA", u8 ("FRÄTA"), "KORROSION", u8 ("RÖTA"), "LUT", "OXID" }, 0);
+    choice (ParamIDs::filtertyp, "Filter", { "DIOD", "ETSA", u8 ("FRÄTA"), "KORROSION", u8 ("RÖTA"), "LUT", "OXID", u8 ("FRÄTA 2"), "KAVITATION", "SYRADIMMA", u8 ("JÄSNING") }, 0);
     unit (ParamIDs::cutoff, "Cutoff", 0.42f);
     unit (ParamIDs::reso, "Resonans", 0.70f);
     unit (ParamIDs::envmod, "Env mod", 0.55f);
@@ -111,7 +111,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout(
         boolean (ParamIDs::modPa[m], nm + u8 (" på"), false);
         unit (ParamIDs::modNiva[m], nm + u8 (" nivå"), 0.8f);
         choice (ParamIDs::modOkt[m], nm + " oktav", { "-1 OKT", "0", "+1 OKT" }, m == 1 ? 2 : 1);
-        choice (ParamIDs::modFilter[m], nm + " filter", { "DIOD", "ETSA", u8 ("FRÄTA"), "KORROSION", u8 ("RÖTA"), "LUT", "OXID" }, m == 1 ? 2 : 5);
+        choice (ParamIDs::modFilter[m], nm + " filter", { "DIOD", "ETSA", u8 ("FRÄTA"), "KORROSION", u8 ("RÖTA"), "LUT", "OXID", u8 ("FRÄTA 2"), "KAVITATION", "SYRADIMMA", u8 ("JÄSNING") }, m == 1 ? 2 : 5);
         p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::modLjus[m], 1 }, nm + " ljus",
             NormalisableRange<float> (-1.f, 1.f), m == 1 ? 0.1f : -0.15f,
             AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) { return (x >= 0 ? "+" : "") + String (roundToInt (x * 100.f)); })));

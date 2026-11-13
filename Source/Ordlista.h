@@ -116,6 +116,11 @@ inline constexpr Par kOrdlista[] =
     // SYRA 2: VÄVEN (modulnamnen SÅR, BETSEL och LAKE är egennamn)
     { "VÄVEN", "THE WEAVE" },
     { "ÅLDER", "AGE" },
+    { "elva sorters syra", "eleven kinds of acid" },
+    { "Syran äter inne i slingan: utgången viks och går tillbaka in i stegen. Skriker, viks och föder nya toner.", "The acid eats inside the loop: the output is folded and fed back into the ladder. Screams, folds and gives birth to new tones." },
+    { "Bubblor som imploderar i resonansen. Filtret modulerar sig självt och knallar till när det svänger hårt.", "Bubbles imploding in the resonance. The filter modulates itself and pops when it rings hard." },
+    { "En stege inlindad i en dimma av allpassfilter. Resonansen smetas ut och glider med envelopet.", "A ladder wrapped in a mist of allpass filters. The resonance smears out and glides with the envelope." },
+    { "Tonen börjar ren och jäser när den klingar av: frekvensen gungar och en andra, sur topp växer fram.", "The note starts clean and ferments as it decays: the frequency sways and a second, sour peak grows." },
     { "Åldrade delar: VCA:n läcker mellan tonerna, accenten laddar trögare, resonansen orkar inte hela vägen, toner och filter landar lite fel och det brummar och susar. Noll = nyköpt. Högt = hittad i en källare.",
       "Aged parts: the VCA leaks between notes, the accent charges slower, the resonance can't quite reach the top, notes and filter land slightly off, and it hums and hisses. Zero = brand new. High = found in a basement." },
     { "tre slingor som flätas och löses upp i varandra", "three loops that braid and dissolve into each other" },

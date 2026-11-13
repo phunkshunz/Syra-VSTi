@@ -170,7 +170,9 @@ void Chip::paintButton (juce::Graphics& g, bool over, bool)
 }
 
 //==============================================================================
-static const char* kFilterNames[] = { "DIOD", "ETSA", "FRÄTA", "KORROSION", "RÖTA", "LUT", "OXID" };
+static const char* kFilterNames[] = { "DIOD", "ETSA", "FRÄTA", "KORROSION", "RÖTA", "LUT", "OXID",
+                                      "FRÄTA 2", "KAVITATION", "SYRADIMMA", "JÄSNING" };
+static constexpr int kNumFilters = 11, kRow1 = 7;   // rad 1: de sju gamla, rad 2: SYRA 2:s fyra nya
 static const char* kFilterTips[] = {
     "303-kärnan. Diodstege, gummiaktig resonans.",
     "Vass 24 dB-stege. Etsar fram övertonerna.",
@@ -179,6 +181,10 @@ static const char* kFilterTips[] = {
     "Sample-and-hold och bitröta före filtret. Lo-fi.",
     "Två formanter som pratar med envelopet.",
     "Skrikande 12 dB med olinjär resonans.",
+    "Syran äter inne i slingan: utgången viks och går tillbaka in i stegen. Skriker, viks och föder nya toner.",
+    "Bubblor som imploderar i resonansen. Filtret modulerar sig självt och knallar till när det svänger hårt.",
+    "En stege inlindad i en dimma av allpassfilter. Resonansen smetas ut och glider med envelopet.",
+    "Tonen börjar ren och jäser när den klingar av: frekvensen gungar och en andra, sur topp växer fram.",
 };
 
 FilterSelector::FilterSelector (juce::RangedAudioParameter& p, juce::Colour* acc)
@@ -190,22 +196,29 @@ FilterSelector::FilterSelector (juce::RangedAudioParameter& p, juce::Colour* acc
 
 int FilterSelector::indexAt (juce::Point<int> p) const
 {
-    return juce::jlimit (0, 6, (int) (p.x * 7 / juce::jmax (1, getWidth())));
+    const bool row2 = p.y >= getHeight() / 2;
+    const int cols = row2 ? kNumFilters - kRow1 : kRow1;
+    const int c = juce::jlimit (0, cols - 1, (int) (p.x * cols / juce::jmax (1, getWidth())));
+    return row2 ? kRow1 + c : c;
 }
 
 void FilterSelector::paint (juce::Graphics& g)
 {
-    const float w = (float) getWidth() / 7.f;
-    for (int i = 0; i < 7; ++i)
+    const float rh = (float) getHeight() / 2.f;
+    for (int i = 0; i < kNumFilters; ++i)
     {
-        auto r = juce::Rectangle<float> (i * w, 0.f, w, (float) getHeight()).reduced (2.f, 0.f);
+        const bool row2 = i >= kRow1;
+        const int cols = row2 ? kNumFilters - kRow1 : kRow1;
+        const float w = (float) getWidth() / (float) cols;
+        const int c = row2 ? i - kRow1 : i;
+        auto r = juce::Rectangle<float> (c * w, row2 ? rh : 0.f, w, rh).reduced (2.f, 2.f);
         const bool on = i == selected;
         g.setColour (on ? *accent : (i == hover ? accent->withAlpha (0.12f) : well));
         g.fillRoundedRectangle (r, 5.f);
         g.setColour (on || i == hover ? *accent : edgeHi);
         g.drawRoundedRectangle (r.reduced (0.5f), 5.f, 1.f);
         g.setColour (on ? panel : text);
-        g.setFont (syraFont (i == 3 ? 10.f : 11.5f, true, 0.04f));
+        g.setFont (syraFont (i == 3 ? 10.f : 11.f, true, 0.04f));
         g.drawText (juce::String::fromUTF8 (kFilterNames[i]), r, juce::Justification::centred);
     }
 }
@@ -624,7 +637,7 @@ SyraPanel::SyraPanel (SyraProcessor& p) : proc (p), scopeView (p), grid (p)
         modChip[(size_t) m]->setTooltip (m == 1 ? u8 ("BETSEL: en andra 303 med en egen slinga som svarar på SÅR.")
                                                 : u8 ("LAKE: en tredje 303 med en glesare slinga som ligger och gnager under."));
         addAndMakeVisible (*modChip[(size_t) m]);
-        modFilterBox[(size_t) m].addItemList ({ "DIOD", "ETSA", u8 ("FRÄTA"), "KORROSION", u8 ("RÖTA"), "LUT", "OXID" }, 1);
+        modFilterBox[(size_t) m].addItemList ({ "DIOD", "ETSA", u8 ("FRÄTA"), "KORROSION", u8 ("RÖTA"), "LUT", "OXID", u8 ("FRÄTA 2"), "KAVITATION", "SYRADIMMA", u8 ("JÄSNING") }, 1);
         modFilterAtt[(size_t) m] = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, ParamIDs::modFilter[m], modFilterBox[(size_t) m]);
         addAndMakeVisible (modFilterBox[(size_t) m]);
         modOktBox[(size_t) m].addItemList ({ "-1 OKT", "0 OKT", "+1 OKT" }, 1);
@@ -762,7 +775,7 @@ void SyraPanel::paint (juce::Graphics& g)
     card (g, { 14, 60, 400, 190 }, "SKOP", "vågen efter allt");
     card (g, { 422, 60, 664, 190 }, "MAKRON", "en ratt, många saker");
     card (g, { 14, 258, 232, 196 }, "OSCILLATOR", "");
-    card (g, { 254, 258, 392, 196 }, "FILTER", "sju sorters syra");
+    card (g, { 254, 258, 392, 196 }, "FILTER", "elva sorters syra");
     card (g, { 654, 258, 168, 196 }, "ACCENT", "");
     card (g, { 830, 258, 256, 196 }, "EFFEKTER", "");
     if (visaVav)
@@ -819,9 +832,9 @@ void SyraPanel::resized()
     diceOsc.setBounds (216, 264, 22, 22);
 
     // filter
-    filterSel->setBounds (264, 288, 372, 30);
+    filterSel->setBounds (264, 284, 372, 54);
     for (int i = 0; i < 5; ++i)
-        placeKnob (*std::array<Knob*, 5> { kCutoff, kReso, kEnv, kDecay, kDriv }[(size_t) i], { 264 + i * 74, 336, 74, 96 });
+        placeKnob (*std::array<Knob*, 5> { kCutoff, kReso, kEnv, kDecay, kDriv }[(size_t) i], { 264 + i * 74, 344, 74, 90 });
     diceFilter.setBounds (616, 264, 22, 22);
 
     // accent
@@ -955,7 +968,7 @@ void SyraPanel::rollSection (int section)
             rnd (ParamIDs::bredd, 0.5f, 1.f);
             break;
         case 1: // filter
-            setPlain (ParamIDs::filtertyp, (float) rng.nextInt (7));
+            setPlain (ParamIDs::filtertyp, (float) rng.nextInt (kNumFilters));
             rnd (ParamIDs::cutoff, 0.25f, 0.6f);
             rnd (ParamIDs::reso, 0.5f, 0.92f);
             rnd (ParamIDs::envmod, 0.3f, 0.85f);
@@ -1155,7 +1168,7 @@ void SyraPanel::timerCallback()
     if (f != lastFilter)
     {
         lastFilter = f;
-        scopeView.filterName = juce::String::fromUTF8 (kFilterNames[juce::jlimit (0, 6, f)]);
+        scopeView.filterName = juce::String::fromUTF8 (kFilterNames[juce::jlimit (0, kNumFilters - 1, f)]);
     }
 
     const int pv = proc.patternVersion.load();
