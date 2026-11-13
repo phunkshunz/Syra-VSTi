@@ -210,6 +210,10 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> upplosTaktAtt;
     PanelButton tarnaButton { "NYA SLINGOR", PanelButton::Small };
     std::unique_ptr<WeaveView> weaveView;
+    // nedersta kortet har två flikar: SEKVENSERARE och VÄVEN (håller fönstret kompakt)
+    PanelButton fliksSeq { "SEKVENS", PanelButton::Small }, flikVav { juce::String::fromUTF8 ("VÄVEN"), PanelButton::Small };
+    bool visaVav = false;
+    void visaFlik (bool vav);
 
     ScopeView scopeView;
     PhStrip phStrip;

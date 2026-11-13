@@ -116,7 +116,10 @@ inline constexpr Par kOrdlista[] =
     // SYRA 2: VÄVEN (modulnamnen SÅR, BETSEL och LAKE är egennamn)
     { "VÄVEN", "THE WEAVE" },
     { "tre slingor som flätas och löses upp i varandra", "three loops that braid and dissolve into each other" },
-    { "SÅR = HUVUDRÖSTEN OVAN", "SÅR = THE MAIN VOICE ABOVE" },
+    { "SÅR = HUVUDRÖSTEN", "SÅR = THE MAIN VOICE" },
+    { "SEKVENS", "SEQUENCE" },
+    { "Visa sekvenseraren.", "Show the sequencer." },
+    { "Visa VÄVEN: tre slingor som flätas och löses upp i varandra.", "Show THE WEAVE: three loops that braid and dissolve into each other." },
     { "FLÄTA", "BRAID" },
     { "SMITTA", "INFECT" },
     { "UPPLÖSNING", "DISSOLVE" },

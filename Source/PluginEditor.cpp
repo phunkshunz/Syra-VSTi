@@ -3,7 +3,7 @@
 
 using namespace SyraColours;
 
-static constexpr int kW = 1100, kH = 826;   // SYRA 2: VÄVEN under sekvenseraren
+static constexpr int kW = 1100, kH = 676;   // kompakt: VÄVEN är en flik i sekvenserarkortet
 
 static juce::String u8 (const char* s) { return sprak::trU (s); }
 
@@ -640,11 +640,19 @@ SyraPanel::SyraPanel (SyraProcessor& p) : proc (p), scopeView (p), grid (p)
     weaveView = std::make_unique<WeaveView> (proc);
     weaveView->setTooltip (u8 ("De tre slingorna som spelas just nu. Starkare färg = högre volym."));
     addAndMakeVisible (*weaveView);
+    fliksSeq.accent = flikVav.accent = tarnaButton.accent = &accent;
+    fliksSeq.onClick = [this] { visaFlik (false); };
+    flikVav.onClick  = [this] { visaFlik (true); };
+    fliksSeq.setTooltip (u8 ("Visa sekvenseraren."));
+    flikVav.setTooltip (u8 ("Visa VÄVEN: tre slingor som flätas och löses upp i varandra."));
+    addAndMakeVisible (fliksSeq);
+    addAndMakeVisible (flikVav);
 
     addAndMakeVisible (scopeView);
     addAndMakeVisible (phStrip);
     addAndMakeVisible (grid);
     grid.refresh();
+    visaFlik (false);
 
     updateAccent();
     startTimerHz (30);
@@ -754,11 +762,14 @@ void SyraPanel::paint (juce::Graphics& g)
     card (g, { 254, 258, 392, 196 }, "FILTER", "sju sorters syra");
     card (g, { 654, 258, 168, 196 }, "ACCENT", "");
     card (g, { 830, 258, 256, 196 }, "EFFEKTER", "");
-    card (g, { 14, 462, 1072, 204 }, "SEKVENSERARE", "16 steg · följer värdens takt");
-    card (g, { 14, 674, 1072, 144 }, "VÄVEN", "tre slingor som flätas och löses upp i varandra");
-    g.setFont (syraFont (9.5f, true, 0.15f));
-    g.setColour (dim);
-    g.drawText (u8 ("SÅR = HUVUDRÖSTEN OVAN"), 708, 680, 300, 14, juce::Justification::centredLeft);
+    if (visaVav)
+    {
+        card (g, { 14, 462, 1072, 204 }, "VÄVEN", "tre slingor som flätas och löses upp i varandra");
+        g.setFont (syraFont (9.5f, true, 0.15f));
+        g.setColour (dim);
+        g.drawText (u8 ("SÅR = HUVUDRÖSTEN"), 708, 642, 300, 14, juce::Justification::centredLeft);
+    }
+    else card (g, { 14, 462, 1072, 204 }, "SEKVENSERARE", "16 steg · följer värdens takt");
 
     // effektgruppernas namn
     g.setFont (syraFont (9.5f, true, 0.15f));
@@ -842,24 +853,28 @@ void SyraPanel::resized()
     diceSeq.setBounds (1056, 468, 22, 22);
     grid.setBounds (270, 488, 806, 176);
 
-    // VÄVEN
-    placeKnob (*kFlata,    { 22,  702, 66, 74 });
-    placeKnob (*kSmitta,   { 88,  702, 66, 74 });
-    placeKnob (*kUpplos,   { 154, 702, 78, 74 });
-    placeKnob (*kMutation, { 232, 702, 70, 74 });
-    placeKnob (*kMinne,    { 302, 702, 62, 74 });
-    upplosTaktBox.setBounds (154, 782, 78, 22);
-    tarnaButton.setBounds (240, 782, 120, 22);
-    weaveView->setBounds (374, 700, 324, 106);
+    // flikarna
+    fliksSeq.setBounds (858, 468, 90, 22);
+    flikVav.setBounds (952, 468, 90, 22);
+
+    // VÄVEN (samma kort som sekvenseraren)
+    placeKnob (*kFlata,    { 22,  498, 66, 74 });
+    placeKnob (*kSmitta,   { 88,  498, 66, 74 });
+    placeKnob (*kUpplos,   { 154, 498, 78, 74 });
+    placeKnob (*kMutation, { 232, 498, 70, 74 });
+    placeKnob (*kMinne,    { 302, 498, 62, 74 });
+    upplosTaktBox.setBounds (154, 584, 78, 24);
+    tarnaButton.setBounds (240, 584, 120, 24);
+    weaveView->setBounds (374, 496, 324, 160);
     for (int m = 1; m < 3; ++m)
     {
-        const int y = 698 + (m - 1) * 58;
-        modChip[(size_t) m]->setBounds (708, y + 14, 74, 26);
-        modFilterBox[(size_t) m].setBounds (786, y + 4, 104, 22);
-        modOktBox[(size_t) m].setBounds (786, y + 30, 104, 22);
-        placeKnob (*kModNiva[(size_t) m], { 894, y, 60, 56 });
-        placeKnob (*kModLjus[(size_t) m], { 954, y, 60, 56 });
-        placeKnob (*kModPan[(size_t) m],  { 1014, y, 60, 56 });
+        const int y = 498 + (m - 1) * 70;
+        modChip[(size_t) m]->setBounds (708, y + 18, 74, 26);
+        modFilterBox[(size_t) m].setBounds (786, y + 6, 104, 24);
+        modOktBox[(size_t) m].setBounds (786, y + 34, 104, 24);
+        placeKnob (*kModNiva[(size_t) m], { 894, y, 60, 62 });
+        placeKnob (*kModLjus[(size_t) m], { 954, y, 60, 62 });
+        placeKnob (*kModPan[(size_t) m],  { 1014, y, 60, 62 });
     }
 }
 
@@ -1095,6 +1110,25 @@ void SyraPanel::loadPresetFile()
 }
 
 //==============================================================================
+void SyraPanel::visaFlik (bool vav)
+{
+    visaVav = vav;
+    std::vector<juce::Component*> seq { &seqChip, &vansterButton, &hogerButton, &muteraButton, &rensaButton, &diceSeq, &grid };
+    for (auto* k : { kLangd, kSwing, kGate, kTransp }) { seq.push_back (&k->slider); seq.push_back (&k->label); }
+    std::vector<juce::Component*> vv { &upplosTaktBox, &tarnaButton, weaveView.get() };
+    for (auto* k : { kFlata, kSmitta, kUpplos, kMutation, kMinne }) { vv.push_back (&k->slider); vv.push_back (&k->label); }
+    for (int m = 1; m < 3; ++m)
+    {
+        vv.push_back (modChip[(size_t) m].get()); vv.push_back (&modFilterBox[(size_t) m]); vv.push_back (&modOktBox[(size_t) m]);
+        for (auto* k : { kModNiva[(size_t) m], kModLjus[(size_t) m], kModPan[(size_t) m] }) { vv.push_back (&k->slider); vv.push_back (&k->label); }
+    }
+    for (auto* c : seq) c->setVisible (! vav);
+    for (auto* c : vv) c->setVisible (vav);
+    fliksSeq.setAlpha (vav ? 0.55f : 1.f);
+    flikVav.setAlpha (vav ? 1.f : 0.55f);
+    repaint();
+}
+
 void SyraPanel::updateAccent()
 {
     const float ph = plain (ParamIDs::syrahalt);
