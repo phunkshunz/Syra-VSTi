@@ -1,0 +1,45 @@
+# SYRA 3: plan
+
+Mål: den ultimata acidmaskinen för techno. Allt som de stora 303-pluginen kan, och lite mer.
+Byggs i 6 steg, ett steg per chatt. Bocka av här när ett steg är klart.
+
+## Vad de andra har, och vad SYRA 3 får
+
+| Funktion | Finns hos | SYRA 2 | SYRA 3 |
+|---|---|---|---|
+| Äkta 303-krets (filter, ENV MOD, accent, VCA) | alla | delvis | **Steg 1**: ny kärna |
+| Flera motorer att byta mellan | ABL3 (3 st) | nej | **Steg 1**: MOTOR = ÄKTA / SYRA 2 / DJÄVUL |
+| Kalibrering / dolda trimmar | Phoscyon 2 (9 st), Roland (VCF TRIM, CONDITION), Acid V (dold panel) | ANALOG, ÅLDER | **Steg 1**: KALIBRERING (ca 9 trimmar) |
+| Trasiga accenter/slides | ABL3 | nej | **Steg 1**: TRASIG |
+| Vibrato upp till ljud-FM | Acid V, Phoscyon 2 | nej | **Steg 1**: VIBRATO |
+| Sub-oscillator | Acid V | ja + GRUND | behålls |
+| Polymeter, upp till 64 steg | Acid V | nej | **Steg 2** (per spår: ton/accent/slide) |
+| Steglängd 1/8T, 1/16T, 1/16, 1/32 | Roland | nej | **Steg 2** |
+| Spelriktning fram/bak/pendel/invert/slump | Roland | nej | **Steg 2** |
+| 8 varianter per mönster / mönsterplatser | Roland (8), Phoscyon (48 platser) | nej | **Steg 2**: A–H, byts med MIDI-tangent |
+| Skalor + "förvandla" mönster | Acid V, Roland | 5 skalor, MUTERA/KNUFF | **Steg 2**: fler skalor |
+| Flytta mönster åt 4 håll | Acid V | nej | **Steg 2** |
+| MPC-shuffle | ABL3 | swing | **Steg 2** |
+| Arpeggiator | Phoscyon 2, Acid V | nej | **Steg 2** |
+| Sannolikhet, ratchets, mikrotiming, steglås av cutoff | (ingen fullt ut) | LÅS | **Steg 2**: lite mer |
+| Modulatorer (LFO / ritade kurvor) | Acid V (3 st) | nej | **Steg 3**: 3 st + SVEP + PUMP |
+| Distmodeller | Phoscyon 2 (19), Acid V (14), Roland (6) | 1 | **Steg 4**: ca 12 egna |
+| Kompressor före/efter dist | Phoscyon 2, Roland | nej | **Steg 4** |
+| Omflyttbara effektplatser | Phoscyon 2 (5), Acid V (4 av 17) | fast ordning | **Steg 4**: 5 platser |
+| Chorus, flanger, fas, EQ, limiter | Phoscyon 2, Roland, Acid V | nej | **Steg 4** |
+| Ljud och mönster | Phoscyon 2 (800+), Acid V (150 + 350) | 150 | **Steg 5**: 200 ljud + 400 mönster |
+| Dra mönster till DAW som MIDI | Roland, Acid V, Phoscyon 2 | ja | behålls |
+| Fristående app | Acid V | nej | **Steg 6** |
+| CLAP med färdiga rattsidor | ingen | nej | **Steg 6** |
+| Tre slingor som flätas ihop (VÄVEN) | ingen | ja | behålls |
+| SYRAHALT pH-ratt | ingen | ja | behålls |
+
+## Steg
+- [ ] **1. Motorn:** ny äkta 303-kärna, MOTOR-väljare (gamla motorn finns kvar som "SYRA 2"), KALIBRERING, VIBRATO, TRASIG. Testas med ljudfiler.
+- [ ] **2. Sekvenseraren:** polymeter, steglängder, spelriktningar, A–H, sannolikhet, ratchets, mikrotiming, steglås, shuffle, flytta, arpeggiator, skalor.
+- [ ] **3. Modulation:** 3 modulatorer, SVEP (öppnar filtret över 8/16/32 takter), PUMP (sidechain i takt).
+- [ ] **4. Effekter:** ca 12 distmodeller, kompressor före/efter, 5 omflyttbara platser.
+- [ ] **5. Presets:** 200 ljud + 400 mönster, inga riktiga label- eller artistnamn.
+- [ ] **6. Panel och bygge:** kompakt panel med 303-raden först, CLAP + rattsidor för Bitwig/Launch Control, fristående app, bygge i Actions.
+
+Parkerat: import av TD-3/TB-03-mönster, mönster från ljudfil, mikrotonal stämning (MTS-ESP).
