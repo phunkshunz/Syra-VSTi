@@ -4,6 +4,7 @@
 #include "SyraFilters.h"
 #include "SyraFX.h"
 #include "SyraAkta.h"
+#include "SyraFX3.h"
 #include <vector>
 #include <random>
 
@@ -69,6 +70,16 @@ struct SyraParams {
     float vibRate     = 0.3f;   // VIBRATO HAST: 0,2 Hz .. 800 Hz (över ~30 Hz blir det FM)
     float vibDepth    = 0.0f;   // VIBRATO DJUP: 0 = av
     float trasig      = 0.0f;   // TRASIG: accenter och slides som ibland slår fel
+    // SYRA 3 effekter (bara ÄKTA/DJÄVUL; standard = samma ljud som steg 1)
+    int   distType    = 0;      // DistType: 0 = PEDAL (som förut)
+    float komp        = 0.0f;   // KOMP: enrattskompressor
+    int   kompPos     = 0;      // 0 = före disten, 1 = efter
+    std::array<int, 5> fxOrder { int(FxType::Delay), int(FxType::Rum), int(FxType::Chorus), int(FxType::Fas), int(FxType::Eq) };
+    float chorusRate  = 0.3f, chorusDepth = 0.5f, chorusMix = 0.0f;
+    float flangRate   = 0.2f, flangDepth  = 0.6f, flangFb   = 0.5f, flangMix = 0.0f;
+    float fasRate     = 0.25f, fasDepth   = 0.6f, fasFb     = 0.4f, fasMix   = 0.0f;
+    float eqLow       = 0.5f, eqMid       = 0.5f, eqHigh    = 0.5f;   // 0,5 = 0 dB
+    float limit       = 0.0f;
     // Ut
     float volume      = 0.8f;
 };
@@ -182,6 +193,7 @@ public:
         fmLP.setHz(3000.f, fsOS); fmLP.reset(); grundLP.setHz(220.f, fsOS); grundLP.reset();
         prepareAkta();
         for (auto& o : aOut) o.prepare(fs);
+        chorus.prepare(fs); flanger.prepare(fs); phaser.prepare(fs); eq.prepare(fs); lim.prepare(fs);
         setUnitSeed(unitSeed);
         std::mt19937 rng(303);
         std::uniform_real_distribution<float> u(0.f, 1.f);
@@ -465,6 +477,7 @@ public:
         const float an = clampf(p.analog, 0.f, 1.f);
         const float ag = clampf(p.age, 0.f, 1.f);
         const bool diodMode = p.filterType == FilterType::Diod;
+        const float kompK = clampf(p.komp, 0.f, 1.f);
 
         // ---- envelopetider (303: MEG 0,2..2 s, accent alltid kortast; DJÄVUL: 30 ms..3 s, accent följer ratten)
         const float decScale = std::pow(2.f, (clampf(k.decay, 0.f, 1.f) - 0.5f) * 1.2f) * (1.f + 0.06f * an * tolA[0]);
@@ -638,8 +651,15 @@ public:
                     L += (nz + hm) * leakEnv; R += (nz * 0.9f + hm) * leakEnv;
                 }
 
-                L = dist[0].process(L, e.distAmount, e.distTone, e.distMix);
-                R = dist[1].process(R, e.distAmount, e.distTone, e.distMix);
+                if (kompK > 0.f && p.kompPos == 0) { L = kmp[0].process(L, kompK); R = kmp[1].process(R, kompK); }
+                if (p.distType == 0) {
+                    L = dist[0].process(L, e.distAmount, e.distTone, e.distMix);
+                    R = dist[1].process(R, e.distAmount, e.distTone, e.distMix);
+                } else {
+                    L = dm[0].process(L, p.distType, e.distAmount, e.distTone, e.distMix);
+                    R = dm[1].process(R, p.distType, e.distAmount, e.distTone, e.distMix);
+                }
+                if (kompK > 0.f && p.kompPos == 1) { L = kmp[0].process(L, kompK); R = kmp[1].process(R, kompK); }
 
                 if (gLvl > 0.f) {
                     if (gate && gHold > 0.f) grundEnv += (grundAcc - grundEnv) * 0.02f;
@@ -668,13 +688,33 @@ public:
             float dryL = aOut[0].process(dec[0].out()), dryR = aOut[1].process(dec[1].out());
             dryL = outDC[0].process(dryL); dryR = outDC[1].process(dryR);
 
-            float dlL = 0.f, dlR = 0.f;
-            if (e.delayMix > 0.0001f || delayTail > 0)
-                delay.process(dryL * e.delayMix, dryR * e.delayMix, delaySec, e.delayFeedback, p.delayTone, dlL, dlR);
-            float mixL = dryL + dlL, mixR = dryR + dlR;
-            float rL = 0.f, rR = 0.f;
-            room.process(mixL * e.roomMix, mixR * e.roomMix, rL, rR);
-            mixL += rL; mixR += rR;
+            // fem effektplatser i vald ordning (samma effekt två gånger körs bara första gången)
+            float mixL = dryL, mixR = dryR;
+            unsigned used = 0;
+            for (int slot = 0; slot < 5; ++slot) {
+                const int t = p.fxOrder[size_t(slot)];
+                if (t <= 0 || t >= int(FxType::Count) || (used & (1u << t))) continue;
+                used |= 1u << t;
+                switch (FxType(t)) {
+                    case FxType::Delay: {
+                        float dlL = 0.f, dlR = 0.f;
+                        if (e.delayMix > 0.0001f || delayTail > 0)
+                            delay.process(mixL * e.delayMix, mixR * e.delayMix, delaySec, e.delayFeedback, p.delayTone, dlL, dlR);
+                        mixL += dlL; mixR += dlR; break;
+                    }
+                    case FxType::Rum: {
+                        float rL = 0.f, rR = 0.f;
+                        room.process(mixL * e.roomMix, mixR * e.roomMix, rL, rR);
+                        mixL += rL; mixR += rR; break;
+                    }
+                    case FxType::Chorus:  chorus.process(mixL, mixR, p.chorusRate, p.chorusDepth, p.chorusMix); break;
+                    case FxType::Flanger: flanger.process(mixL, mixR, p.flangRate, p.flangDepth, p.flangFb, p.flangMix); break;
+                    case FxType::Fas:     phaser.process(mixL, mixR, p.fasRate, p.fasDepth, p.fasFb, p.fasMix); break;
+                    case FxType::Eq:      if (p.eqLow != 0.5f || p.eqMid != 0.5f || p.eqHigh != 0.5f) eq.process(mixL, mixR, p.eqLow, p.eqMid, p.eqHigh); break;
+                    case FxType::Limit:   lim.process(mixL, mixR, p.limit); break;
+                    default: break;
+                }
+            }
 
             const float vol = p.volume * 1.2f * 1.12f;   // +1 dB: samma upplevda nivå som SYRA 2 (uppmätt över alla fabriksljud)
             outL[s] = softClip(mixL * vol);
@@ -684,6 +724,8 @@ public:
 
     void prepareAkta() {
         for (auto& f : aFilt) f.prepare(fsOS);
+        for (auto& d : dm) d.prepare(fsOS);
+        for (auto& c : kmp) c.prepare(fsOS);
         for (auto& h : aInHP) { h.setHz(44.5f, fsOS); h.reset(); }
     }
 
@@ -763,6 +805,10 @@ private:
     float sag = 0.f, vibPhase = 0.f, stepCut = -1.f;
     bool lastPitchValid = false;
     uint32_t trasigRng = 0x9E3779B9u;
+    // SYRA 3 effekter
+    DistModels dm[2];
+    OneKnobComp kmp[2];
+    Chorus chorus; Flanger flanger; Phaser phaser; Eq3 eq; Limiter lim;
 public:
     void setUnit(uint32_t seed) { unitSeed = seed; setUnitSeed(seed); }
 };

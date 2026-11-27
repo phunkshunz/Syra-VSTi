@@ -82,6 +82,26 @@ namespace ParamIDs
     inline constexpr const char* pump      = "pump";
     inline constexpr const char* pumprel   = "pumprel";
     inline constexpr const char* pumptakt  = "pumptakt";
+    // SYRA 3: effekter
+    inline constexpr const char* disttyp   = "disttyp";
+    inline constexpr const char* komp      = "komp";
+    inline constexpr const char* komppos   = "komppos";
+    inline constexpr const char* fxPlats[5] = { "fx1", "fx2", "fx3", "fx4", "fx5" };
+    inline constexpr const char* chorhast  = "chorhast";
+    inline constexpr const char* chordjup  = "chordjup";
+    inline constexpr const char* chormix   = "chormix";
+    inline constexpr const char* flanhast  = "flanhast";
+    inline constexpr const char* flandjup  = "flandjup";
+    inline constexpr const char* flanfb    = "flanfb";
+    inline constexpr const char* flanmix   = "flanmix";
+    inline constexpr const char* fashast   = "fashast";
+    inline constexpr const char* fasdjup   = "fasdjup";
+    inline constexpr const char* fasfb     = "fasfb";
+    inline constexpr const char* fasmix    = "fasmix";
+    inline constexpr const char* eqlag     = "eqlag";
+    inline constexpr const char* eqmitt    = "eqmitt";
+    inline constexpr const char* eqhog     = "eqhog";
+    inline constexpr const char* limit     = "limit";
     // Sekvenserare
     inline constexpr const char* seqpa     = "seqpa";
     inline constexpr const char* seqlangd  = "seqlangd";
@@ -153,6 +173,8 @@ public:
     syra::Pattern getPattern() const;
     syra::SeqOptions seqOptions() const;
     syra::ModParams modParams() const;
+    void readFx (syra::SyraParams& p) const;      // SYRA 3: effekter parametrar -> ljud
+    void writeFx (const syra::SyraParams& p);     // och tillbaka (när ett ljud laddas)
     void setPattern (const syra::Pattern& p);
     std::atomic<int> patternVersion { 0 };
 

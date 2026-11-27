@@ -389,6 +389,30 @@ int main() {
         std::printf("MOD      modulatorer, svep och pump testade\n");
     }
 
+    // ---- SYRA 3: EFFEKTER. Alla distmodeller, komp före/efter, alla effekter i olika ordning: ändligt och ingen topp.
+    {
+        const Pattern pat = Pattern::fromShort("0A 0 12S 0 3A 0 -10S 0 0A 7 0S 12 0A 3S 5 0");
+        int n = 0; float worst = 0.f;
+        auto run = [&](const SyraParams& p, const char* what) {
+            const auto a = render<SyraEngine>(p, pat, 0.f, 0.55f, 1);
+            float pk = 0.f; bool fin = true;
+            for (float x : a) { fin = fin && std::isfinite(x); pk = std::max(pk, std::fabs(x)); }
+            check(fin && pk > 0.01f && pk <= 1.0f, what); worst = std::max(worst, pk); ++n;
+        };
+        for (int t = 0; t < int(DistType::Count); ++t)
+            for (float a : { 0.f, 0.5f, 1.f }) {
+                SyraParams p; p.distType = t; p.distMix = 1.f; p.distAmount = a; p.distTone = a; p.komp = a; p.kompPos = t & 1;
+                run(p, distTypeName(t));
+            }
+        for (int r = 0; r < 4; ++r) {
+            SyraParams p; p.chorusMix = p.flangMix = p.fasMix = 1.f; p.flangFb = p.fasFb = 1.f; p.limit = 1.f;
+            p.eqLow = 1.f; p.eqMid = 0.f; p.eqHigh = 1.f; p.delayMix = 0.6f; p.roomMix = 0.5f;
+            for (int i = 0; i < 5; ++i) p.fxOrder[size_t(i)] = 1 + (i * 3 + r * 2) % (int(FxType::Count) - 1);
+            run(p, "effekter: alla på, olika ordning");
+        }
+        std::printf("EFFEKTER %d körningar, största topp %.2f\n", n, worst);
+    }
+
     std::printf("%s (%d fel)\n", fails ? "TESTET MISSLYCKADES" : "Allt OK", fails);
     return fails ? 1 : 0;
 }

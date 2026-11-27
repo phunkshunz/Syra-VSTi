@@ -147,5 +147,12 @@ int main(int argc, char** argv) {
         static SeqOptions so; so.accLen = 7; so.slideLen = 5;
         render(dir, "18_polymeter_7_5", p, acid, bpm, 8, nullptr, 0.f, 0.55f, nullptr, &so);
     }
+    // 9. Steg 4: alla 12 distmodeller, en takt var
+    {
+        SyraParams p = base; p.motor = 0; p.distMix = 0.8f; p.distAmount = 0.6f; p.distTone = 0.55f; p.volume = 0.3f;
+        render(dir, "19_dist_alla_12_modeller", p, acid, 132, 12, [](SyraParams& q, double t) { q.distType = std::min(11, int(t * 12.0)); });
+        SyraParams f = base; f.motor = 0; f.fasMix = 0.8f; f.fasFb = 0.6f; f.chorusMix = 0.5f; f.delayMix = 0.25f; f.komp = 0.5f;
+        render(dir, "20_fas_chorus_delay_komp", f, acid, 132, 8);
+    }
     return 0;
 }

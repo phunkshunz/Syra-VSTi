@@ -143,6 +143,30 @@ juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout(
     unit (ParamIDs::pumprel, "Pump release", 0.4f);
     choice (ParamIDs::pumptakt, "Pump takt", { "1/4", "1/8", "1/2" }, 0);
 
+    // SYRA 3: EFFEKTER
+    {
+        StringArray dt, fx;
+        for (int i = 0; i < (int) DistType::Count; ++i) dt.add (u8 (distTypeName (i)));
+        for (int i = 0; i < (int) FxType::Count; ++i) fx.add (u8 (fxTypeName (i)));
+        choice (ParamIDs::disttyp, "Dist typ", dt, 0);
+        unit (ParamIDs::komp, "Komp", 0.f);
+        choice (ParamIDs::komppos, "Komp plats", { u8 ("FÖRE DIST"), "EFTER DIST" }, 0);
+        const int def[5] = { (int) FxType::Delay, (int) FxType::Rum, (int) FxType::Chorus, (int) FxType::Fas, (int) FxType::Eq };
+        for (int i = 0; i < 5; ++i) choice (ParamIDs::fxPlats[i], "Effekt " + String (i + 1), fx, def[i]);
+        unit (ParamIDs::chorhast, "Chorus hast", 0.3f);   unit (ParamIDs::chordjup, "Chorus djup", 0.5f);
+        unit (ParamIDs::chormix, "Chorus mix", 0.f);
+        unit (ParamIDs::flanhast, "Flanger hast", 0.2f);  unit (ParamIDs::flandjup, "Flanger djup", 0.6f);
+        unit (ParamIDs::flanfb, "Flanger feedback", 0.5f); unit (ParamIDs::flanmix, "Flanger mix", 0.f);
+        unit (ParamIDs::fashast, "Fas hast", 0.25f);      unit (ParamIDs::fasdjup, "Fas djup", 0.6f);
+        unit (ParamIDs::fasfb, "Fas feedback", 0.4f);     unit (ParamIDs::fasmix, "Fas mix", 0.f);
+        auto db = AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) {
+            const float d = (x - 0.5f) * 24.f; return (d >= 0 ? "+" : "") + String (d, 1) + " dB"; });
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::eqlag, 1 }, u8 ("EQ låg"), NormalisableRange<float> (0.f, 1.f), 0.5f, db));
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::eqmitt, 1 }, "EQ mitt", NormalisableRange<float> (0.f, 1.f), 0.5f, db));
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::eqhog, 1 }, u8 ("EQ hög"), NormalisableRange<float> (0.f, 1.f), 0.5f, db));
+        unit (ParamIDs::limit, "Limit", 0.f);
+    }
+
     // SEKVENSERARE
     boolean (ParamIDs::seqpa, u8 ("Sekvenserare på"), true);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ParamIDs::seqlangd, 1 }, u8 ("Längd"), 1, 16, 16));
@@ -310,6 +334,7 @@ SyraParams SyraProcessor::readParams() const
     p.kal.bleed   = v (ParamIDs::kbleed);
     p.vibRate     = v (ParamIDs::vibhast);  p.vibDepth  = v (ParamIDs::vibdjup);
     p.trasig      = v (ParamIDs::trasig);
+    readFx (p);
     p.dfFilterFM  = v (ParamIDs::dffm);
     p.dfSweep     = v (ParamIDs::dfsvep);
     p.dfMuffler   = v (ParamIDs::dfmuff);
@@ -691,6 +716,35 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 }
 
 //==============================================================================
+void SyraProcessor::readFx (SyraParams& p) const
+{
+    p.distType = juce::jlimit (0, (int) DistType::Count - 1, juce::roundToInt (v (ParamIDs::disttyp)));
+    p.komp = v (ParamIDs::komp);            p.kompPos = juce::roundToInt (v (ParamIDs::komppos));
+    for (int i = 0; i < 5; ++i) p.fxOrder[(size_t) i] = juce::roundToInt (v (ParamIDs::fxPlats[i]));
+    p.chorusRate = v (ParamIDs::chorhast);  p.chorusDepth = v (ParamIDs::chordjup); p.chorusMix = v (ParamIDs::chormix);
+    p.flangRate = v (ParamIDs::flanhast);   p.flangDepth = v (ParamIDs::flandjup);  p.flangFb = v (ParamIDs::flanfb);
+    p.flangMix = v (ParamIDs::flanmix);
+    p.fasRate = v (ParamIDs::fashast);      p.fasDepth = v (ParamIDs::fasdjup);     p.fasFb = v (ParamIDs::fasfb);
+    p.fasMix = v (ParamIDs::fasmix);
+    p.eqLow = v (ParamIDs::eqlag);          p.eqMid = v (ParamIDs::eqmitt);         p.eqHigh = v (ParamIDs::eqhog);
+    p.limit = v (ParamIDs::limit);
+}
+
+void SyraProcessor::writeFx (const SyraParams& p)
+{
+    setParam (ParamIDs::disttyp, (float) p.distType);
+    setParam (ParamIDs::komp, p.komp);              setParam (ParamIDs::komppos, (float) p.kompPos);
+    for (int i = 0; i < 5; ++i) setParam (ParamIDs::fxPlats[i], (float) p.fxOrder[(size_t) i]);
+    setParam (ParamIDs::chorhast, p.chorusRate);    setParam (ParamIDs::chordjup, p.chorusDepth);
+    setParam (ParamIDs::chormix, p.chorusMix);
+    setParam (ParamIDs::flanhast, p.flangRate);     setParam (ParamIDs::flandjup, p.flangDepth);
+    setParam (ParamIDs::flanfb, p.flangFb);         setParam (ParamIDs::flanmix, p.flangMix);
+    setParam (ParamIDs::fashast, p.fasRate);        setParam (ParamIDs::fasdjup, p.fasDepth);
+    setParam (ParamIDs::fasfb, p.fasFb);            setParam (ParamIDs::fasmix, p.fasMix);
+    setParam (ParamIDs::eqlag, p.eqLow);            setParam (ParamIDs::eqmitt, p.eqMid);
+    setParam (ParamIDs::eqhog, p.eqHigh);           setParam (ParamIDs::limit, p.limit);
+}
+
 syra::ModParams SyraProcessor::modParams() const
 {
     ModParams mp;
@@ -794,6 +848,7 @@ void SyraProcessor::loadSound (const SyraSound& s)
     setParam (ParamIDs::kbleed, p.kal.bleed);
     setParam (ParamIDs::vibhast, p.vibRate);        setParam (ParamIDs::vibdjup, p.vibDepth);
     setParam (ParamIDs::trasig, p.trasig);
+    writeFx (p);
     setPattern (s.pat);
     regenModules ((juce::uint32) juce::String (s.pat.toString()).hashCode());
 }
@@ -837,6 +892,7 @@ SyraSound SyraProcessor::currentSound() const
     p.kal.bleed = v (ParamIDs::kbleed);
     p.vibRate = v (ParamIDs::vibhast);      p.vibDepth = v (ParamIDs::vibdjup);
     p.trasig = v (ParamIDs::trasig);
+    readFx (p);
     s.pat = getPattern();
     return s;
 }

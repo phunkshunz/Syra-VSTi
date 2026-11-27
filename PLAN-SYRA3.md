@@ -53,7 +53,11 @@ Byggs i 6 steg, ett steg per chatt. Bocka av här när ett steg är klart.
     takt 1/16 till 16 takter eller FRI (0,05-20 Hz), 12 mål (cutoff, reso, env mod, decay, accent, drive, tonhöjd, dist, delay, syrahalt, volym, vibrato).
   - SVEP: upp, upp/ner, trappa över 8/16/32 takter, följer låtens position. PUMP: 1/4, 1/8, 1/2 med release, på hela maskinen.
   - Modulatorerna styr huvudrösten (SÅR); PUMP tar allt.
-- [ ] **4. Effekter:** ca 12 distmodeller, kompressor före/efter, 5 omflyttbara platser.
+- [x] **4. Effekter:** ca 12 distmodeller, kompressor före/efter, 5 omflyttbara platser.
+  - Klart 2026-11-27. `Source/dsp/SyraFX3.h`. Dist: PEDAL, KISEL, GERMANIUM, RÖR, OVERDRIVE, OP-KLIPP, FUZZ, MIXERBORD, BAND, VIKARE, KROSS, LIKRIKTARE
+    (nivåerna uppmätta och utjämnade inom 1 dB). KOMP enratt, före eller efter disten.
+  - 5 platser i valfri ordning: CHORUS, FLANGER, FAS, DELAY, RUM, EQ (3 band ±12 dB), LIMIT. Standard: DELAY, RUM, CHORUS, FAS, EQ (= samma ljud som innan).
+  - Gäller ÄKTA och DJÄVUL; SYRA 2 har kvar sin gamla kedja.
 - [ ] **5. Presets:** 200 ljud + 400 mönster, inga riktiga label- eller artistnamn.
 - [ ] **6. Panel och bygge:** kompakt panel med 303-raden först, CLAP + rattsidor för Bitwig/Launch Control, fristående app, bygge i Actions.
 
