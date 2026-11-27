@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "dsp/SyraPresets.h"
+#include "dsp/SyraMod.h"
 #include "dsp/SyraVav.h"
 #include <array>
 #include <atomic>
@@ -69,6 +70,18 @@ namespace ParamIDs
     inline constexpr const char* arpokt    = "arpokt";
     inline constexpr const char* variant   = "variant";
     inline constexpr const char* kedja     = "kedja";
+    // SYRA 3: modulation (tre modulatorer), SVEP och PUMP
+    inline constexpr const char* lfoForm[3]  = { "m1form", "m2form", "m3form" };
+    inline constexpr const char* lfoTakt[3]  = { "m1takt", "m2takt", "m3takt" };
+    inline constexpr const char* lfoHz[3]    = { "m1hz", "m2hz", "m3hz" };
+    inline constexpr const char* lfoMal[3]   = { "m1mal", "m2mal", "m3mal" };
+    inline constexpr const char* lfoMangd[3] = { "m1mangd", "m2mangd", "m3mangd" };
+    inline constexpr const char* svep      = "svep";
+    inline constexpr const char* sveplangd = "sveplangd";
+    inline constexpr const char* svepform  = "svepform";
+    inline constexpr const char* pump      = "pump";
+    inline constexpr const char* pumprel   = "pumprel";
+    inline constexpr const char* pumptakt  = "pumptakt";
     // Sekvenserare
     inline constexpr const char* seqpa     = "seqpa";
     inline constexpr const char* seqlangd  = "seqlangd";
@@ -139,6 +152,7 @@ public:
     // --- mönstret (GUI <-> ljudtråd) ---
     syra::Pattern getPattern() const;
     syra::SeqOptions seqOptions() const;
+    syra::ModParams modParams() const;
     void setPattern (const syra::Pattern& p);
     std::atomic<int> patternVersion { 0 };
 
@@ -194,6 +208,12 @@ private:
     int curVar = 0;
     std::array<syra::Pattern, 8> chainPats;
     std::vector<int> heldKeys;
+    syra::SyraMod mod;
+    double freePpq = 0.0;
+public:
+    std::array<std::atomic<float>, 3> modValue {};   // åt panelen
+    std::atomic<float> svepValue { 0.f };
+private:
     std::vector<Ev> events;
     std::vector<float> bufL, bufR;
     double sr = 44100.0;

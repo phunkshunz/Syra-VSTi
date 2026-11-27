@@ -2,6 +2,7 @@
 // Kör:  ./syra_akta <mapp>   -> skriver WAV-filer och skriver ut nivåer/CPU per fil
 #include "../Source/dsp/SyraEngine.h"
 #include "../Source/dsp/SyraPattern.h"
+#include "../Source/dsp/SyraMod.h"
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -30,7 +31,8 @@ static void writeWav(const std::string& path, const std::vector<float>& L, const
 using Mod = std::function<void(SyraParams&, double)>;
 
 static void render(const std::string& dir, const std::string& name, SyraParams p, const std::string& line,
-                   double bpm, int bars, Mod mod = nullptr, float swing = 0.f, float gate = 0.55f) {
+                   double bpm, int bars, Mod mod = nullptr, float swing = 0.f, float gate = 0.55f,
+                   const ModParams* pumpP = nullptr, const SeqOptions* so = nullptr) {
     const int fs = 44100, blk = 128;
     SyraEngine eng; eng.prepare(fs); eng.setTempo(bpm); eng.setParams(p);
     const Pattern pat = Pattern::fromShort(line);
@@ -45,13 +47,18 @@ static void render(const std::string& dir, const std::string& name, SyraParams p
         const int nn = int(std::min<long>(blk, total - pos));
         if (mod) { SyraParams q = p; mod(q, double(pos) / double(playLen)); eng.setParams(q); }
         ev.clear();
-        clk.process(nn, fs, bpm, ppq, pos < playLen, pat, 36, swing, gate, ev);
+        if (so) clk.process(nn, fs, bpm, ppq, pos < playLen, pat, 36, swing, gate, ev, *so);
+        else clk.process(nn, fs, bpm, ppq, pos < playLen, pat, 36, swing, gate, ev);
         int done = 0;
         for (const auto& e : ev) {
             if (e.offset > done) { eng.process(&L[size_t(pos + done)], &R[size_t(pos + done)], e.offset - done); done = e.offset; }
-            if (e.on) eng.noteOn(e.note, e.vel); else eng.noteOff(e.note);
+            if (e.on) { eng.setStepCutoff(e.cut); eng.noteOn(e.note, e.vel); } else eng.noteOff(e.note);
         }
         if (done < nn) eng.process(&L[size_t(pos + done)], &R[size_t(pos + done)], nn - done);
+        if (pumpP) for (int k = 0; k < nn; ++k) {
+            const float g = SyraMod::pumpGain(*pumpP, ppq + k * bpm / 60.0 / fs);
+            L[size_t(pos + k)] *= g; R[size_t(pos + k)] *= g;
+        }
         ppq += nn / double(fs) * bpm / 60.0;
     }
     const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -126,6 +133,19 @@ int main(int argc, char** argv) {
         const std::string rad = "0A 0A 0A 0A 0A 0A 0A 0A 0 0 0 0 0 0 0 0";
         p.resonance = 0.2f; render(dir, "15_akta_accenter_i_rad_lag_res", p, rad, 128, 4);
         p.resonance = 0.95f; render(dir, "16_akta_accenter_i_rad_hog_res", p, rad, 128, 4);
+    }
+    // 8. SYRA 3 steg 2-3: SVEP över 16 takter + PUMP + modulator på SYRAHALT, sekvenserare med ratchets och polymeter
+    {
+        SyraParams p = base; p.motor = 0; p.cutoff = 0.3f;
+        static ModParams mp; mp.svep = 1.f; mp.svepLen = 0; mp.pump = 0.6f; mp.pumpRel = 0.5f;
+        mp.slot[0] = { int(ModShape::MjukSlump), 3, 1.f, int(ModDest::Syrahalt), 0.5f };
+        static SyraMod md;
+        const double bpm = 132;
+        Pattern pat = Pattern::fromShort(acid);
+        render(dir, "17_svep_pump_mod", p, acid, bpm, 8, [](SyraParams& q, double t) {
+            const double ppq = t * 8 * 4; md.update(mp, ppq, 0.003, 1); md.apply(q, mp); }, 0.f, 0.55f, &mp);
+        static SeqOptions so; so.accLen = 7; so.slideLen = 5;
+        render(dir, "18_polymeter_7_5", p, acid, bpm, 8, nullptr, 0.f, 0.55f, nullptr, &so);
     }
     return 0;
 }

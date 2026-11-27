@@ -117,6 +117,32 @@ juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout(
     choice (ParamIDs::variant, "Variant", { "A", "B", "C", "D", "E", "F", "G", "H" }, 0);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ParamIDs::kedja, 1 }, "Kedja", 1, 8, 1));
 
+    // SYRA 3: MODULATION
+    {
+        StringArray shapes, dests, takter { "1/16", "1/8", "1/4", "1/2", "1 TAKT", "2 TAKTER", "4 TAKTER", "8 TAKTER", "16 TAKTER", "FRI" };
+        for (int i = 0; i < (int) ModShape::Count; ++i) shapes.add (u8 (modShapeName (i)));
+        for (int i = 0; i < (int) ModDest::Count; ++i) dests.add (u8 (modDestName (i)));
+        for (int m = 0; m < 3; ++m)
+        {
+            const String nm = "Mod " + String (m + 1) + " ";
+            choice (ParamIDs::lfoForm[m], nm + "form", shapes, 0);
+            choice (ParamIDs::lfoTakt[m], nm + "takt", takter, 4);
+            p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::lfoHz[m], 1 }, nm + "Hz",
+                NormalisableRange<float> (0.05f, 20.f, 0.f, 0.3f), 1.f, AudioParameterFloatAttributes().withLabel ("Hz")));
+            choice (ParamIDs::lfoMal[m], nm + u8 ("mål"), dests, 0);
+            p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::lfoMangd[m], 1 }, nm + u8 ("mängd"),
+                NormalisableRange<float> (-1.f, 1.f), 0.f,
+                AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) { return (x >= 0 ? "+" : "") + String (roundToInt (x * 100.f)) + " %"; })));
+        }
+    }
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::svep, 1 }, "Svep", NormalisableRange<float> (-1.f, 1.f), 0.f,
+        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) { return (x >= 0 ? "+" : "") + String (roundToInt (x * 100.f)) + " %"; })));
+    choice (ParamIDs::sveplangd, u8 ("Svep längd"), { "8 TAKTER", "16 TAKTER", "32 TAKTER" }, 1);
+    choice (ParamIDs::svepform, "Svep form", { "UPP", "UPP/NER", "TRAPPA" }, 0);
+    unit (ParamIDs::pump, "Pump", 0.f);
+    unit (ParamIDs::pumprel, "Pump release", 0.4f);
+    choice (ParamIDs::pumptakt, "Pump takt", { "1/4", "1/8", "1/2" }, 0);
+
     // SEKVENSERARE
     boolean (ParamIDs::seqpa, u8 ("Sekvenserare på"), true);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ParamIDs::seqlangd, 1 }, u8 ("Längd"), 1, 16, 16));
@@ -420,8 +446,16 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     }
     // SMITTA: förra aktiva modulens volym öppnar filtret (LAKE -> SÅR, SÅR -> BETSEL, BETSEL -> LAKE)
     auto prevActive = [&] (int m) { for (int k = 1; k < 3; ++k) { const int q = (m + 3 - k) % 3; if (vp.on[(size_t) q]) return q; } return -1; };
+    // SYRA 3: MODULATION och SVEP (räknas per block från låtens position)
+    const ModParams modP = modParams();
+    const double modPpq = playing ? ppq : freePpq;
+    freePpq = modPpq + (double) n / sr * bpm / 60.0;
+    mod.update (modP, modPpq, (double) n / sr, unitSeed);
+    for (int i = 0; i < 3; ++i) modValue[(size_t) i].store (mod.valueOf (i));
+    svepValue.store (mod.svepValue());
     {
         SyraParams p0 = mainP;
+        mod.apply (p0, modP);
         if (weave)
         {
             const int pm = prevActive (0);
@@ -616,6 +650,17 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             bufR[(size_t) i] = std::tanh (bufR[(size_t) i] * 0.9f) / 0.9f;
         }
 
+    // SYRA 3: PUMP, sidechain i takt på hela maskinen
+    if (modP.pump > 0.f)
+    {
+        const double dq = bpm / 60.0 / sr;
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = SyraMod::pumpGain (modP, modPpq + dq * i);
+            bufL[(size_t) i] *= g; bufR[(size_t) i] *= g;
+        }
+    }
+
     midi.swapWith (midiOut);   // ut: bara SYRAs egna toner (tomt när MIDI UT är av)
     const int outs = buffer.getNumChannels();
     if (outs >= 2)
@@ -646,6 +691,27 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 }
 
 //==============================================================================
+syra::ModParams SyraProcessor::modParams() const
+{
+    ModParams mp;
+    for (int m = 0; m < 3; ++m)
+    {
+        auto& sl = mp.slot[(size_t) m];
+        sl.shape = juce::roundToInt (v (ParamIDs::lfoForm[m]));
+        sl.rate = juce::roundToInt (v (ParamIDs::lfoTakt[m]));
+        sl.hz = v (ParamIDs::lfoHz[m]);
+        sl.dest = juce::roundToInt (v (ParamIDs::lfoMal[m]));
+        sl.amount = v (ParamIDs::lfoMangd[m]);
+    }
+    mp.svep = v (ParamIDs::svep);
+    mp.svepLen = juce::roundToInt (v (ParamIDs::sveplangd));
+    mp.svepForm = juce::roundToInt (v (ParamIDs::svepform));
+    mp.pump = v (ParamIDs::pump);
+    mp.pumpRel = v (ParamIDs::pumprel);
+    mp.pumpTakt = juce::roundToInt (v (ParamIDs::pumptakt));
+    return mp;
+}
+
 syra::SeqOptions SyraProcessor::seqOptions() const
 {
     SeqOptions o;

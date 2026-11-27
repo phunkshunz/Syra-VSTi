@@ -2,6 +2,7 @@
 // Kollar att alla filter, alla presets och sekvenseraren ger ljud utan NaN eller skenande nivåer.
 #include "../Source/dsp/SyraPresets.h"
 #include "../Source/dsp/SyraVav.h"
+#include "../Source/dsp/SyraMod.h"
 #include "old/SyraEngine_old.h"
 #include <cstdio>
 #include <cmath>
@@ -365,6 +366,27 @@ int main() {
           Pattern old; check(old.fromString(factoryPresets()[0].sound.pat.toString()) && old.toString() == factoryPresets()[0].sound.pat.toString(), "seq: gamla mönster sparas likadant"); }
         { Pattern p = Pattern::fromShort("0 3 7 12"); transposePattern(p, 2); check(p.s[1].note == 5 && p.s[3].note == 2 && p.s[3].oct == 1, "seq: flytta upp"); }
         std::printf("SEKV     steglängder, sannolikhet, ratchet, dra, riktning, arp, kedja, sparning testade\n");
+    }
+
+    // ---- SYRA 3: MODULATION, SVEP, PUMP
+    {
+        ModParams mp; SyraMod mod;
+        mp.slot[0] = { 0, 4, 1.f, int(ModDest::Cutoff), 1.f };
+        float lo = 1.f, hi = 0.f;
+        for (int k = 0; k < 64; ++k) { mod.update(mp, k * 0.0625, 0.01, 1); SyraParams p; p.cutoff = 0.5f; mod.apply(p, mp); lo = std::min(lo, p.cutoff); hi = std::max(hi, p.cutoff); }
+        check(lo < 0.1f && hi > 0.9f, "mod: sinus på cutoff sveper hela vägen");
+        for (int sh = 0; sh < int(ModShape::Count); ++sh) for (int r = 0; r < 10; ++r) {
+            mp.slot[1] = { sh, r, 3.f, int(ModDest::Tonhojd), -0.7f };
+            for (int k = 0; k < 50; ++k) { mod.update(mp, k * 0.37, 0.02, 9); SyraParams p; mod.apply(p, mp); check(std::isfinite(p.tune) && std::fabs(p.tune) <= 24.f, "mod: alla former och takter ger rimliga värden"); }
+        }
+        ModParams sv; sv.svep = 1.f; sv.svepLen = 0; float prev = -1.f; bool up = true;
+        for (int bar = 0; bar < 8; ++bar) { mod.update(sv, bar * 4.0 + 0.1, 0.01, 1); SyraParams p; p.cutoff = 0.3f; mod.apply(p, sv); up = up && p.cutoff >= prev; prev = p.cutoff; }
+        check(up, "svep: öppnar takt för takt över 8 takter");
+        ModParams pu; pu.pump = 1.f;
+        const float g0 = SyraMod::pumpGain(pu, 1.021), g1 = SyraMod::pumpGain(pu, 1.9);
+        check(g0 < 0.1f && g1 > 0.9f, "pump: duckar på slaget och kommer tillbaka");
+        check(SyraMod::pumpGain(ModParams(), 1.01) == 1.f, "pump: av = ingen ändring");
+        std::printf("MOD      modulatorer, svep och pump testade\n");
     }
 
     std::printf("%s (%d fel)\n", fails ? "TESTET MISSLYCKADES" : "Allt OK", fails);

@@ -48,7 +48,11 @@ Byggs i 6 steg, ett steg per chatt. Bocka av här när ett steg är klart.
     SANNOLIKHET, ARP (upp, ner, upp/ner, slump, som spelat, 1-3 okt), VARIANT A-H (C0-G0 byter), KEDJA 1-8 (upp till 128 steg).
   - Shuffle: den befintliga swingen är redan MPC-stil (50-75 %). Fem nya skalor. FLYTTA (transponera), SPEGLA, SKIFTA.
   - Per-steg-fälten och flytta/spegla får knappar i panelen i steg 6.
-- [ ] **3. Modulation:** 3 modulatorer, SVEP (öppnar filtret över 8/16/32 takter), PUMP (sidechain i takt).
+- [x] **3. Modulation:** 3 modulatorer, SVEP (öppnar filtret över 8/16/32 takter), PUMP (sidechain i takt).
+  - Klart 2026-11-27. `Source/dsp/SyraMod.h`. 7 former (sinus, triangel, såg upp/ner, fyrkant, slump, mjuk slump),
+    takt 1/16 till 16 takter eller FRI (0,05-20 Hz), 12 mål (cutoff, reso, env mod, decay, accent, drive, tonhöjd, dist, delay, syrahalt, volym, vibrato).
+  - SVEP: upp, upp/ner, trappa över 8/16/32 takter, följer låtens position. PUMP: 1/4, 1/8, 1/2 med release, på hela maskinen.
+  - Modulatorerna styr huvudrösten (SÅR); PUMP tar allt.
 - [ ] **4. Effekter:** ca 12 distmodeller, kompressor före/efter, 5 omflyttbara platser.
 - [ ] **5. Presets:** 200 ljud + 400 mönster, inga riktiga label- eller artistnamn.
 - [ ] **6. Panel och bygge:** kompakt panel med 303-raden först, CLAP + rattsidor för Bitwig/Launch Control, fristående app, bygge i Actions.
