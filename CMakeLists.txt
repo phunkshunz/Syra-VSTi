@@ -11,7 +11,7 @@ project(SYRA VERSION 2.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-option(SYRA_TOOLS "Bygg aven WAV-renderarna (syra_render, syra_presets)" OFF)
+option(SYRA_TOOLS "Bygg aven WAV-renderarna (syra_render, syra_presets, syra_akta)" OFF)
 
 # JUCE hämtas vid bygget (eller från JUCE_DIR om den finns lokalt)
 if(DEFINED JUCE_DIR AND EXISTS "${JUCE_DIR}/CMakeLists.txt")
@@ -85,6 +85,7 @@ target_link_libraries(Syra
 if(SYRA_TOOLS)
     add_executable(syra_render tools/render_demos.cpp)
     add_executable(syra_presets tools/render_presets.cpp)
+    add_executable(syra_akta tools/render_akta.cpp)
 endif()
 
 # Panelbild för utveckling: cmake -B build -DSYRA_SNAPSHOT=ON

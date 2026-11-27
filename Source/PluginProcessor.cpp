@@ -87,6 +87,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout(
     unit (ParamIDs::alder, u8 ("Ålder"), 0.f);
     choice (ParamIDs::kvalitet, "Kvalitet", { "NORMAL", u8 ("HÖG") }, 0);
 
+    // SYRA 3: MOTOR (ÄKTA = ny 303-krets, SYRA 2 = gamla motorn, DJÄVUL = ÄKTA med större omfång)
+    choice (ParamIDs::motor, "Motor", { u8 ("ÄKTA"), "SYRA 2", u8 ("DJÄVUL") }, 0);
+    // KALIBRERING: dolda trimmar, 50 % = fabriksinställd maskin
+    unit (ParamIDs::kvcf,   "Kal VCF", 0.5f);
+    unit (ParamIDs::kres,   "Kal Reso", 0.5f);
+    unit (ParamIDs::kacc,   "Kal Accentsvep", 0.5f);
+    unit (ParamIDs::kenv,   "Kal Env", 0.5f);
+    unit (ParamIDs::kdecay, "Kal Decay", 0.5f);
+    unit (ParamIDs::kslide, "Kal Slide", 0.5f);
+    unit (ParamIDs::kpw,    "Kal Pulsbredd", 0.5f);
+    unit (ParamIDs::ksaw,   u8 ("Kal Sågkrök"), 0.5f);
+    unit (ParamIDs::kbleed, u8 ("Kal VCA-läcka"), 0.5f);
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::vibhast, 1 }, "Vibrato hast", NormalisableRange<float> (0.f, 1.f), 0.3f,
+        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float x, int) {
+            const float hz = 0.2f * std::pow (4000.f, x);
+            return hz < 10.f ? String (hz, 2) + " Hz" : String (roundToInt (hz)) + " Hz"; })));
+    unit (ParamIDs::vibdjup, "Vibrato djup", 0.f);
+    unit (ParamIDs::trasig,  "Trasig", 0.f);
+
     // SEKVENSERARE
     boolean (ParamIDs::seqpa, u8 ("Sekvenserare på"), true);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ParamIDs::seqlangd, 1 }, u8 ("Längd"), 1, 16, 16));
@@ -244,6 +263,14 @@ SyraParams SyraProcessor::readParams() const
     p.volume      = 0.8f * juce::Decibels::decibelsToGain (v (ParamIDs::niva));
     p.analog      = v (ParamIDs::analog);
     p.age         = v (ParamIDs::alder);
+    p.motor       = juce::jlimit (0, 2, juce::roundToInt (v (ParamIDs::motor)));
+    p.kal.vcf     = v (ParamIDs::kvcf);     p.kal.res   = v (ParamIDs::kres);
+    p.kal.acc     = v (ParamIDs::kacc);     p.kal.env   = v (ParamIDs::kenv);
+    p.kal.decay   = v (ParamIDs::kdecay);   p.kal.slide = v (ParamIDs::kslide);
+    p.kal.pw      = v (ParamIDs::kpw);      p.kal.saw   = v (ParamIDs::ksaw);
+    p.kal.bleed   = v (ParamIDs::kbleed);
+    p.vibRate     = v (ParamIDs::vibhast);  p.vibDepth  = v (ParamIDs::vibdjup);
+    p.trasig      = v (ParamIDs::trasig);
     p.dfFilterFM  = v (ParamIDs::dffm);
     p.dfSweep     = v (ParamIDs::dfsvep);
     p.dfMuffler   = v (ParamIDs::dfmuff);
@@ -621,6 +648,14 @@ void SyraProcessor::loadSound (const SyraSound& s)
     setParam (ParamIDs::grund, p.grund);            setParam (ParamIDs::grundton, p.grundTon);
     setParam (ParamIDs::grundlang, p.grundLen);     setParam (ParamIDs::grundknapp, p.grundKnapp);
     setParam (ParamIDs::grunddriv, p.grundDrive);   setParam (ParamIDs::grundokt, (float) p.grundOct);
+    setParam (ParamIDs::motor, (float) p.motor);
+    setParam (ParamIDs::kvcf, p.kal.vcf);           setParam (ParamIDs::kres, p.kal.res);
+    setParam (ParamIDs::kacc, p.kal.acc);           setParam (ParamIDs::kenv, p.kal.env);
+    setParam (ParamIDs::kdecay, p.kal.decay);       setParam (ParamIDs::kslide, p.kal.slide);
+    setParam (ParamIDs::kpw, p.kal.pw);             setParam (ParamIDs::ksaw, p.kal.saw);
+    setParam (ParamIDs::kbleed, p.kal.bleed);
+    setParam (ParamIDs::vibhast, p.vibRate);        setParam (ParamIDs::vibdjup, p.vibDepth);
+    setParam (ParamIDs::trasig, p.trasig);
     setPattern (s.pat);
     regenModules ((juce::uint32) juce::String (s.pat.toString()).hashCode());
 }
@@ -656,6 +691,14 @@ SyraSound SyraProcessor::currentSound() const
     p.grund = v (ParamIDs::grund);          p.grundTon = v (ParamIDs::grundton);
     p.grundLen = v (ParamIDs::grundlang);   p.grundKnapp = v (ParamIDs::grundknapp);
     p.grundDrive = v (ParamIDs::grunddriv); p.grundOct = juce::roundToInt (v (ParamIDs::grundokt));
+    p.motor = juce::jlimit (0, 2, juce::roundToInt (v (ParamIDs::motor)));
+    p.kal.vcf = v (ParamIDs::kvcf);         p.kal.res = v (ParamIDs::kres);
+    p.kal.acc = v (ParamIDs::kacc);         p.kal.env = v (ParamIDs::kenv);
+    p.kal.decay = v (ParamIDs::kdecay);     p.kal.slide = v (ParamIDs::kslide);
+    p.kal.pw = v (ParamIDs::kpw);           p.kal.saw = v (ParamIDs::ksaw);
+    p.kal.bleed = v (ParamIDs::kbleed);
+    p.vibRate = v (ParamIDs::vibhast);      p.vibDepth = v (ParamIDs::vibdjup);
+    p.trasig = v (ParamIDs::trasig);
     s.pat = getPattern();
     return s;
 }

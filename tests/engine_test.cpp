@@ -222,6 +222,7 @@ int main() {
         for (const auto& pr : factoryPresets()) {
             if (pr.bank >= 12) continue;   // de tre nya bankerna använder de nya rattarna
             SyraParams p = pr.sound.p; applyMacros(p, pr.sound.squelch, pr.sound.dubb, pr.sound.brann);
+            p.motor = 1;   // SYRA 3: gamla motorn finns kvar som MOTOR = SYRA 2
             const auto a = render<SyraEngine>(p, pr.sound.pat, pr.sound.swing, pr.sound.gate, 1);
             const auto b = render<syra_old::SyraEngine>(toOld(p), pr.sound.pat, pr.sound.swing, pr.sound.gate, 1);
             worst = std::max(worst, diffOf(a, b)); ++n;
@@ -299,6 +300,38 @@ int main() {
         int newBanks = 0; for (const auto& pr : factoryPresets()) newBanks += pr.bank >= 12;
         std::printf("LÅS      ok, %d presets totalt, %d i de nya bankerna\n", int(factoryPresets().size()), newBanks);
         check(newBanks == 30, "30 nya ljud");
+    }
+
+    // ---- SYRA 3: ÄKTA och DJÄVUL. Alla ljud, kalibreringen i ytterlägen, vibrato, trasig: ändligt och ingen topp.
+    {
+        int n = 0; float worst = 0.f;
+        auto run = [&](const SyraParams& p, const Pattern& pat, const char* what) {
+            const auto a = render<SyraEngine>(p, pat, 0.f, 0.55f, 1);
+            float pk = 0.f; bool fin = true;
+            for (float x : a) { fin = fin && std::isfinite(x); pk = std::max(pk, std::fabs(x)); }
+            check(fin && pk > 0.01f && pk <= 1.0f, what); worst = std::max(worst, pk); ++n;
+        };
+        for (int m : { 0, 2 })
+            for (const auto& pr : factoryPresets()) {
+                SyraParams p = pr.sound.p; applyMacros(p, pr.sound.squelch, pr.sound.dubb, pr.sound.brann);
+                p.motor = m; run(p, pr.sound.pat, pr.name.c_str());
+            }
+        const Pattern pat = Pattern::fromShort("0A 0 12S 0 3A 0 -10S 0 0A 7 0S 12 0A 3S 5 0");
+        for (int m : { 0, 2 })
+            for (float t : { 0.f, 1.f })
+                for (float r : { 0.f, 1.f }) {
+                    SyraParams p; p.motor = m; p.resonance = r; p.cutoff = 1.f - t; p.envMod = t; p.filterDrive = t;
+                    p.kal.vcf = p.kal.res = p.kal.acc = p.kal.env = p.kal.decay = p.kal.slide = p.kal.pw = p.kal.saw = p.kal.bleed = t;
+                    p.vibDepth = t; p.vibRate = 1.f - t; p.trasig = t; p.analog = t; p.age = t;
+                    run(p, pat, "äkta: ytterlägen");
+                }
+        // TRASIG ändrar ljudet, TRASIG = 0 gör det inte
+        {
+            SyraParams p; const auto a = render<SyraEngine>(p, pat, 0.f, 0.55f, 2);
+            p.trasig = 1.f;   const auto b = render<SyraEngine>(p, pat, 0.f, 0.55f, 2);
+            check(diffOf(a, b) > 1e-3, "trasig: ändrar ljudet");
+        }
+        std::printf("ÄKTA     %d körningar, största topp %.2f\n", n, worst);
     }
 
     std::printf("%s (%d fel)\n", fails ? "TESTET MISSLYCKADES" : "Allt OK", fails);

@@ -4,6 +4,12 @@ Acidmaskin: 303-kärna med diodstegsfilter, sex egna filter, inbyggd 16-stegs se
 
 VST3 + AU (Mac, Universal), VST3 (Windows), VST3 + LV2 (Linux). Byggs i GitHub Actions — zip-filerna ligger som artefakter under **Actions → senaste körningen** (inga publika releaser, SYRA säljs via Payhip).
 
+## Nytt i SYRA 3 (under arbete, gren syra3, se PLAN-SYRA3.md)
+- **MOTOR**: ÄKTA (ny 303-krets, standard), SYRA 2 (gamla motorn, sampel för sampel som förut) och DJÄVUL (ÄKTA med större omfång, kan självsvänga).
+- **ÄKTA** modellerar kretsen: högpass i resonansslingan (resonansen tar inte basen, och blir svagare med låg cutoff), utgångsstegets högpass och tonsänk, ENV MOD som sänker botten, accentens gimmick-krets som styrs av resonansen (smäll vid låg, sväll och "wow" vid hög), resonanssignal till VCA:n, olinjär VCA, slide kring 60 ms.
+- **Analogt**: komponenttoleranser per maskin, värmedrift som tar tonhöjd och filter tillsammans, nätdel som dyker lite på stora accenter, ett svagt brusgolv som får resonansen att andas.
+- **KALIBRERING** (9 dolda trimmar), **VIBRATO** (0,2-800 Hz, blir FM i toppen), **TRASIG** (accenter och slides som slår fel).
+
 ## Nytt i SYRA 2.0
 - **DJÄVUL** (Devil Fish-moddarna): FILTER-FM (ljudet modulerar sitt eget filter i ljudtakt), ACC-SVEP (hur fort accenterna laddar filtret), MUFFLER (mjuk klippning efter VCA:n) och VCA-DECAY (korta, plockiga toner).
 - **GRUND**: ett eget sub-baslager efter disten (sinus/triangel/rund fyrkant, längd, knäpp, värme, 0/-1/-2 oktaver).

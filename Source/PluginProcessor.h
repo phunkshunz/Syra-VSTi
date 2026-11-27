@@ -45,6 +45,20 @@ namespace ParamIDs
     inline constexpr const char* analog    = "analog";
     inline constexpr const char* kvalitet  = "kvalitet";
     inline constexpr const char* alder     = "alder";
+    // SYRA 3: motor, kalibrering, vibrato, trasig
+    inline constexpr const char* motor     = "motor";
+    inline constexpr const char* kvcf      = "kvcf";
+    inline constexpr const char* kres      = "kres";
+    inline constexpr const char* kacc      = "kacc";
+    inline constexpr const char* kenv      = "kenv";
+    inline constexpr const char* kdecay    = "kdecay";
+    inline constexpr const char* kslide    = "kslide";
+    inline constexpr const char* kpw       = "kpw";
+    inline constexpr const char* ksaw      = "ksaw";
+    inline constexpr const char* kbleed    = "kbleed";
+    inline constexpr const char* vibhast   = "vibhast";
+    inline constexpr const char* vibdjup   = "vibdjup";
+    inline constexpr const char* trasig    = "trasig";
     // Sekvenserare
     inline constexpr const char* seqpa     = "seqpa";
     inline constexpr const char* seqlangd  = "seqlangd";

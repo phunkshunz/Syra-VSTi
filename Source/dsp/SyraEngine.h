@@ -3,6 +3,7 @@
 #pragma once
 #include "SyraFilters.h"
 #include "SyraFX.h"
+#include "SyraAkta.h"
 #include <vector>
 #include <random>
 
@@ -62,6 +63,12 @@ struct SyraParams {
     float grundKnapp  = 0.3f;   // knäppen i början (tonhöjdsfall + klick)
     float grundDrive  = 0.2f;   // värme
     int   grundOct    = 1;      // 0, 1 eller 2 oktaver under
+    // SYRA 3
+    int   motor       = 0;      // 0 = ÄKTA (ny 303-krets), 1 = SYRA 2 (gamla motorn, oförändrad), 2 = DJÄVUL (ÄKTA med större omfång)
+    Kalibrering kal;            // dolda trimmar (bara ÄKTA/DJÄVUL)
+    float vibRate     = 0.3f;   // VIBRATO HAST: 0,2 Hz .. 800 Hz (över ~30 Hz blir det FM)
+    float vibDepth    = 0.0f;   // VIBRATO DJUP: 0 = av
+    float trasig      = 0.0f;   // TRASIG: accenter och slides som ibland slår fel
     // Ut
     float volume      = 0.8f;
 };
@@ -159,6 +166,7 @@ public:
         for (auto& h : inHP) { h.setHz(35.f, fsOS); h.reset(); }
         fmLP.setHz(3000.f, fsOS); grundLP.setHz(220.f, fsOS);
         smCut = -1.f; smRes = -1.f;
+        prepareAkta();
     }
 
     void prepare(double sampleRate) {
@@ -172,10 +180,13 @@ public:
         for (auto& h : inHP) { h.setHz(35.f, fsOS); h.reset(); }
         for (auto& d : outDC) d.reset();
         fmLP.setHz(3000.f, fsOS); fmLP.reset(); grundLP.setHz(220.f, fsOS); grundLP.reset();
+        prepareAkta();
+        for (auto& o : aOut) o.prepare(fs);
         setUnitSeed(unitSeed);
         std::mt19937 rng(303);
         std::uniform_real_distribution<float> u(0.f, 1.f);
         osc[0].phase = u(rng); osc[1].phase = u(rng);
+        aOsc[0].phase = osc[0].phase; aOsc[1].phase = osc[1].phase;
         reset();
     }
 
@@ -184,12 +195,15 @@ public:
         filterEnv = 0; ampEnv = 0; wowCap = 0; accentNote = false; accCharge = 0; megRise = false;
         fmTap = 0; grundEnv = 0; grundKnappEnv = 0;
         smCut = -1.f; smRes = -1.f;
+        sag = 0.f; lastPitchValid = false;
+        for (auto& f : aFilt) f.reset();
     }
 
     void setParams(const SyraParams& np) {
         p = np;
         filt[0].setType(p.filterType);
         filt[1].setType(p.filterType);
+        for (auto& o : aOsc) o.set(p.kal.saw, p.kal.pw);
     }
     const SyraParams& params() const { return p; }
 
@@ -200,6 +214,7 @@ public:
         std::mt19937 rng(seed);
         std::uniform_real_distribution<float> u(-1.f, 1.f);
         for (auto& t : tol) t = u(rng);
+        for (auto& t : tolA) t = u(rng);   // ÄKTA: dras efter de gamla, så SYRA 2 får samma maskin som förut
         for (int i = 0; i < 3; ++i) drift[i].s = seed * 2654435761u + uint32_t(i) * 97u + 1u;
     }
 
@@ -212,10 +227,25 @@ public:
 
     // MIDI-logik som en 303: överlappande toner = slide (ingen ny envelope)
     void noteOn(int note, int velocity) {
-        const bool acc = velocity >= 100;
-        const bool legato = !noteStack.empty();
+        bool acc = velocity >= 100;
+        bool legato = !noteStack.empty();
+        bool fakeSlide = false;
+        if (p.motor != 1 && p.trasig > 0.f) {
+            // TRASIG: som en sliten 303 - accenten slår ibland fel, och slide kan haka upp sig
+            const float t = clampf(p.trasig, 0.f, 1.f);
+            if (rnd01() < 0.30f * t) acc = !acc;
+            const float r = rnd01();
+            if (legato && r < 0.25f * t) legato = false;                       // slide som inte håller: ny attack
+            else if (!legato && lastPitchValid && r < 0.20f * t) fakeSlide = true;   // glider från förra tonen
+        }
         noteStack.push_back(note);
         targetPitch = float(note);
+        lastPitchValid = true;
+        if (fakeSlide) {
+            sliding = true; accentNote = acc;
+            gate = true; ampAttack = true;
+            return;
+        }
         if (legato) {
             sliding = true;
             // accent följer steget men envelopen triggas inte om
@@ -235,6 +265,12 @@ public:
     }
 
     void process(float* outL, float* outR, int n) {
+        if (p.motor == 1) processSyra2(outL, outR, n);
+        else processAkta(outL, outR, n);
+    }
+
+    // SYRA 2-motorn, exakt som förut (testas sampel för sampel mot SYRA 1.9)
+    void processSyra2(float* outL, float* outR, int n) {
         const EffectiveParams e = applySyrahalt(p);
         const float invOS = 1.f / fsOS;
 
@@ -418,6 +454,239 @@ public:
         }
     }
 
+    // =====================================================================
+    // ÄKTA / DJÄVUL: 303-kretsen (se SyraAkta.h för vad som modelleras)
+    // =====================================================================
+    void processAkta(float* outL, float* outR, int n) {
+        const bool devil = p.motor == 2;
+        const Kalibrering& k = p.kal;
+        const EffectiveParams e = applySyrahalt(p);
+        const float invOS = 1.f / fsOS;
+        const float an = clampf(p.analog, 0.f, 1.f);
+        const float ag = clampf(p.age, 0.f, 1.f);
+        const bool diodMode = p.filterType == FilterType::Diod;
+
+        // ---- envelopetider (303: MEG 0,2..2 s, accent alltid kortast; DJÄVUL: 30 ms..3 s, accent följer ratten)
+        const float decScale = std::pow(2.f, (clampf(k.decay, 0.f, 1.f) - 0.5f) * 1.2f) * (1.f + 0.06f * an * tolA[0]);
+        const float decaySec = (devil ? 0.03f * std::pow(100.f, e.decay) : 0.2f * std::pow(10.f, e.decay)) * decScale;
+        const float accDecaySec = (devil ? std::max(0.03f, 0.5f * decaySec) : 0.2f) * decScale;
+        const float envCoef = std::exp(-invOS / (accentNote ? accDecaySec : decaySec));
+        const float ampDecaySec = p.dfAmpDecay >= 0.999f ? 1.23f * decScale : 0.03f * std::pow(53.3333f, clampf(p.dfAmpDecay, 0.f, 1.f));
+        const float ampDecayCoef = std::exp(-invOS / ampDecaySec);
+        const float ampAtk = 1.f - std::exp(-invOS / (0.003f + 0.006f * ag));
+        const float ampRel = 1.f - std::exp(-invOS / 0.008f);
+        const float megAtk = 1.f - std::exp(-invOS / (0.0007f + 0.004f * ag * ag));
+        // ---- slide: 303 = fast RC kring 60 ms (SLIDE-ratten och trimmen flyttar den)
+        const float slideTau = 0.06f * std::pow(3.f, (p.slideTime - 0.35f) * 2.f) * std::pow(2.f, (clampf(k.slide, 0.f, 1.f) - 0.5f) * 2.f);
+        const float slideCoef = 1.f - std::exp(-invOS / slideTau);
+        const float smCoef = 1.f - std::exp(-invOS / 0.004f);
+
+        // ---- filterkalibrering
+        const float vcfTrim = std::exp2((clampf(k.vcf, 0.f, 1.f) - 0.5f) * 1.2f);
+        const float envTrim = std::exp2((clampf(k.env, 0.f, 1.f) - 0.5f) * 1.0f);
+        // Resonansen: högpasset i slingan gör att det krävs mer återkoppling ju lägre cutoff (uppmätt:
+        // självsvängning vid K = 17,2 + 2,0 * (1000/fc)^1,15). ÄKTA ligger strax under gränsen men tappar
+        // lite i botten som originalet, DJÄVUL går över gränsen och kan självsvänga.
+        const float kTrim = (1.f + 0.16f * (clampf(k.res, 0.f, 1.f) - 0.5f)) * (1.f + (0.03f * an + 0.05f * ag) * tolA[1]);
+        const float kBase = devil ? 18.6f : 16.4f, kComp = devil ? 1.05f : 0.75f;
+        for (auto& f : aFilt) f.tolG = 1.f + (0.04f * an + 0.08f * ag) * tolA[2];
+        const float sat = 1.f + e.filterDrive * 2.5f;
+
+        // ---- accent (gimmick-kretsen följer resonansen)
+        // DJÄVULs ACC-SVEP flyttar samma krets (0,5 = original)
+        const float gTau = gimmickTau(e.resonance, k.acc) * std::pow(6.f, (0.5f - clampf(p.dfSweep, 0.f, 1.f)) * 2.f);
+        const float gUp = 1.f - std::exp(-invOS / gTau);
+        const float gDown = 1.f - std::exp(-invOS / (gTau * (1.5f + 5.f * e.wow)));
+        const float accChargeUp = 1.f - std::exp(-invOS / (0.0016f + 0.004f * ag));
+
+        // ---- dubbla röster, sub, effekter (som SYRA 2)
+        const float detCents = p.doubleVoice ? p.detune * 25.f : 0.f;
+        const float detRatioA = std::pow(2.f, -0.5f * detCents / 1200.f);
+        const float detRatioB = std::pow(2.f, 0.5f * detCents / 1200.f);
+        const int nVoices = p.doubleVoice ? 2 : 1;
+        const float panW = p.doubleVoice ? p.width : 0.f;
+        const float subDiv = p.subOctave >= 2 ? 0.25f : 0.5f;
+        const float delaySec = (60.f / std::max(40.f, tempo)) * p.delayBeats;
+        room.setSize(p.roomSize);
+
+        // ---- analogt golv
+        const float leak = (0.0004f + 0.0012f * clampf(k.bleed, 0.f, 1.f)) * (0.3f + an) + 0.010f * ag * ag;
+        const float leakFall = std::exp(-invOS / 1.8f);
+        const float floorNoise = 0.00004f * an + 0.0004f * ag * ag;     // väldigt svagt: får resonansen att andas, hörs inte som sus
+        const float hiss = 0.0022f * ag * ag, hum = 0.0016f * ag * ag;
+        const float sagUp = 1.f - std::exp(-invOS / 0.004f), sagDown = 1.f - std::exp(-invOS / 0.09f);
+
+        // ---- vibrato
+        const float vibHz = 0.2f * std::pow(4000.f, clampf(p.vibRate, 0.f, 1.f));
+        const float vibSemi = clampf(p.vibDepth, 0.f, 1.f) * clampf(p.vibDepth, 0.f, 1.f) * (vibHz > 30.f ? 2.f : 1.f);
+
+        // ---- DJÄVUL och GRUND
+        const float ffm = clampf(p.dfFilterFM, 0.f, 1.f);
+        const float muff = clampf(p.dfMuffler, 0.f, 1.f);
+        const float gLvl = clampf(p.grund, 0.f, 1.f);
+        const float gHold = p.grundLen >= 0.999f ? 1.f : 0.f;
+        const float gDecCoef = std::exp(-invOS / (0.05f * std::pow(50.f, clampf(p.grundLen, 0.f, 1.f))));
+        const float gDiv = p.grundOct >= 2 ? 0.25f : (p.grundOct <= 0 ? 1.f : 0.5f);
+        const float gKnapp = clampf(p.grundKnapp, 0.f, 1.f);
+        const float gKnappCoef = std::exp(-invOS / 0.012f);
+        const float gDrive = 1.f + 3.f * clampf(p.grundDrive, 0.f, 1.f);
+        const float gRel = 1.f - std::exp(-invOS / 0.012f);
+
+        for (int s = 0; s < n; ++s) {
+            // värmedrift: tonhöjd och filter rör sig TILLSAMMANS (samma temperatur), plus egen långsam vandring
+            const float dP = drift[0].tick(fs), dF = drift[1].tick(fs), dB = drift[2].tick(fs);
+            const float driftCents = an * (4.f * dP + notePitchOff) - 4.f * an * sag;
+            const float driftRatio = std::exp2(driftCents / 1200.f);
+            const float driftCut = 1.f + 0.03f * an * (0.6f * dP + 0.4f * dF) - 0.03f * an * sag;
+            for (int os = 0; os < osN; ++os) {
+                // ---- modulering
+                if (sliding) curPitch += (targetPitch - curPitch) * slideCoef;
+                if (megRise) { filterEnv += (1.f - filterEnv) * megAtk; if (filterEnv > 0.995f) megRise = false; }
+                else filterEnv *= envCoef;
+                if (gate) {
+                    if (ampAttack) { ampEnv += (1.f - ampEnv) * ampAtk; if (ampEnv > 0.98f) ampAttack = false; }
+                    else ampEnv *= ampDecayCoef;
+                } else ampEnv -= ampEnv * ampRel;
+
+                const float accRaw = accentNote ? filterEnv * e.accent : 0.f;
+                accCharge += (accRaw - accCharge) * (accRaw > accCharge ? accChargeUp : 1.f);
+                accCharge = flushDenorm(accCharge);
+                wowCap += (accCharge - wowCap) * (accCharge > wowCap ? gUp : gDown);
+                wowCap = flushDenorm(wowCap);
+
+                float pitch = curPitch + p.tune;
+                if (vibSemi > 0.f) {
+                    vibPhase += vibHz * invOS; if (vibPhase >= 1.f) vibPhase -= 1.f;
+                    pitch += vibSemi * std::sin(2.f * kPi * vibPhase);
+                }
+                const float f0 = 440.f * std::exp2((pitch - 69.f) / 12.f);
+
+                if (smCut < 0.f) { smCut = e.cutoff; smRes = e.resonance; }
+                smCut += (e.cutoff - smCut) * smCoef;
+                smRes += (e.resonance - smRes) * smCoef;
+
+                // ---- brytfrekvens som i 303: ratten + envelope (ENV MOD sänker också botten) + accent
+                const float knobHz = devil ? 60.f * std::pow(100.f, smCut) : 314.f * std::pow(7.625f, smCut);
+                const float depth = (devil ? 1.0f + 5.2f * e.envMod : 0.6f + 3.8f * e.envMod) * envTrim;
+                const float offset = 0.06f + 0.22f * e.envMod;
+                const float oct = depth * (filterEnv - offset)
+                                + 2.4f * wowCap * (0.6f + 0.6f * e.wow)
+                                + (ffm > 0.f ? ffm * 2.6f * fmTap : 0.f)
+                                + (pitch - 48.f) / 12.f * 0.12f;
+                const float fcBase = knobHz * vcfTrim * std::exp2(oct) * driftCut;
+                const float resAge = ag * (0.10f + 0.04f * dB) * smRes * smRes;
+                const float res = clampf(smRes - resAge, 0.f, 1.f);
+                const float excess = 2.0f * std::pow(1000.f / std::max(40.f, fcBase), 1.15f);
+                const float K = std::min(60.f, (kBase + kComp * excess) * kTrim * std::pow(res, 0.6f));
+                // accenten i VCA:n: vassare (och därmed starkare) ju lägre resonans
+                const float ampAcc = 1.f + (accentNote ? e.accent * (0.5f * accCharge + 0.6f * wowCap) * (1.25f - 0.5f * res) : 0.f);
+                leakEnv = gate ? 1.f : leakEnv * leakFall;
+                const float vca = ampEnv * ampAcc + leak * leakEnv;
+
+                noiseRng = noiseRng * 1664525u + 1013904223u;
+                const float wn = float(noiseRng >> 8) * (1.f / 8388608.f) - 1.f;
+
+                float vOut[2] = { 0.f, 0.f };
+                for (int v = 0; v < nVoices; ++v) {
+                    const float fr = f0 * driftRatio * (v == 0 ? detRatioA : detRatioB * (1.f + 0.0015f * an * dB));
+                    const float dt = std::min(fr * invOS, 0.45f);
+                    float x = aOsc[v].process(dt, p.waveform);
+                    x = aInHP[v].process(x) + wn * floorNoise * leakEnv;
+                    const float fc = fcBase * noteCutOff * (v == 0 ? 1.f : 1.035f);
+                    float y;
+                    if (diodMode) {
+                        y = aFilt[v].process(x * 0.9f, fc, K, sat) * 1.7f;
+                        // en del av resonanssignalen (efter ratten) går också till VCA:n, som i originalet
+                        y += aFilt[v].hpOut * 0.45f * res;
+                    } else {
+                        y = filt[v].process(x * 0.9f, fc, res, e.filterDrive, filterEnv);
+                    }
+                    // VCA: transistorsteg, böjer av lite på höga nivåer
+                    const float a = y * vca;
+                    vOut[v] = ftanh(1.2f * a) * (1.f / 1.2f);
+                }
+
+                subPhase += f0 * subDiv * invOS; if (subPhase >= 1.f) subPhase -= 1.f;
+                const float sub = ftanh(1.6f * std::sin(2.f * kPi * subPhase)) / ftanh(1.6f) * e.subLevel * 0.7f * ampEnv;
+
+                float L, R;
+                if (nVoices == 1) { L = R = vOut[0]; }
+                else {
+                    const float a = 0.5f + 0.5f * panW, b = 0.5f - 0.5f * panW;
+                    L = (vOut[0] * a + vOut[1] * b) * 1.15f;
+                    R = (vOut[1] * a + vOut[0] * b) * 1.15f;
+                }
+                // nätdelen sjunker lite när det låter mycket
+                const float lvl = std::fabs(vOut[0]);
+                sag += (lvl - sag) * (lvl > sag ? sagUp : sagDown);
+                sag = flushDenorm(sag);
+
+                L += sub; R += sub;
+                if (ffm > 0.f) fmTap = ftanh(fmLP.process(vOut[0]) * 2.f);
+                if (muff > 0.f) {
+                    const float kk = 1.f + 5.f * muff;
+                    auto mf = [kk](float x) { return (ftanh(kk * (x + 0.05f)) - ftanh(kk * 0.05f)) / ftanh(kk); };
+                    L = L * (1.f - muff) + mf(L) * muff * 1.1f;
+                    R = R * (1.f - muff) + mf(R) * muff * 1.1f;
+                }
+                if (ag > 0.001f && leakEnv > 0.0005f) {
+                    const float nz = wn * hiss;
+                    humPhase += 50.f * invOS; if (humPhase >= 1.f) humPhase -= 1.f;
+                    const float hm = hum * (std::sin(2.f * kPi * humPhase) + 0.45f * std::sin(6.f * kPi * humPhase) + 0.2f * std::sin(10.f * kPi * humPhase));
+                    L += (nz + hm) * leakEnv; R += (nz * 0.9f + hm) * leakEnv;
+                }
+
+                L = dist[0].process(L, e.distAmount, e.distTone, e.distMix);
+                R = dist[1].process(R, e.distAmount, e.distTone, e.distMix);
+
+                if (gLvl > 0.f) {
+                    if (gate && gHold > 0.f) grundEnv += (grundAcc - grundEnv) * 0.02f;
+                    else if (gate) grundEnv *= gDecCoef;
+                    else grundEnv -= grundEnv * gRel;
+                    grundEnv = flushDenorm(grundEnv);
+                    grundKnappEnv *= gKnappCoef;
+                    const float gf = f0 * gDiv * std::exp2(gKnapp * 1.5f * grundKnappEnv);
+                    grundPhase += gf * invOS; if (grundPhase >= 1.f) grundPhase -= 1.f;
+                    const float ph = grundPhase;
+                    const float sine = std::sin(2.f * kPi * ph);
+                    const float tri = 1.f - 4.f * std::fabs(ph - 0.5f);
+                    const float sq = ftanh(sine * 5.f);
+                    const float t = clampf(p.grundTon, 0.f, 1.f);
+                    float w = t < 0.5f ? sine + (tri - sine) * (t * 2.f) : tri + (sq - tri) * ((t - 0.5f) * 2.f);
+                    w = ftanh(w * gDrive) / ftanh(gDrive);
+                    float g = grundLP.process(w) * grundEnv * gLvl * 0.8f;
+                    g += gKnapp * grundKnappEnv * grundKnappEnv * 0.12f * gLvl * (sine > 0.f ? 1.f : -1.f) * grundEnv;
+                    L += g; R += g;
+                }
+
+                dec[0].push(L);
+                dec[1].push(R);
+            }
+
+            float dryL = aOut[0].process(dec[0].out()), dryR = aOut[1].process(dec[1].out());
+            dryL = outDC[0].process(dryL); dryR = outDC[1].process(dryR);
+
+            float dlL = 0.f, dlR = 0.f;
+            if (e.delayMix > 0.0001f || delayTail > 0)
+                delay.process(dryL * e.delayMix, dryR * e.delayMix, delaySec, e.delayFeedback, p.delayTone, dlL, dlR);
+            float mixL = dryL + dlL, mixR = dryR + dlR;
+            float rL = 0.f, rR = 0.f;
+            room.process(mixL * e.roomMix, mixR * e.roomMix, rL, rR);
+            mixL += rL; mixR += rR;
+
+            const float vol = p.volume * 1.2f * 1.12f;   // +1 dB: samma upplevda nivå som SYRA 2 (uppmätt över alla fabriksljud)
+            outL[s] = softClip(mixL * vol);
+            outR[s] = softClip(mixR * vol);
+        }
+    }
+
+    void prepareAkta() {
+        for (auto& f : aFilt) f.prepare(fsOS);
+        for (auto& h : aInHP) { h.setHz(44.5f, fsOS); h.reset(); }
+    }
+
+    float rnd01() { trasigRng = trasigRng * 1664525u + 1013904223u; return float(trasigRng >> 8) * (1.f / 16777216.f); }
+
 private:
     // linjär upp till 0.8, mjuk knä ovanför (färgar inte normala nivåer)
     static float softClip(float x) {
@@ -480,6 +749,15 @@ private:
     OnePoleLP fmLP;
     float grundEnv = 0.f, grundAcc = 1.f, grundKnappEnv = 0.f, grundPhase = 0.f;
     OnePoleLP grundLP;
+    // SYRA 3: ÄKTA-motorn
+    AktaOsc aOsc[2];
+    AktaFilter aFilt[2];
+    OnePoleHP aInHP[2];
+    AktaOut aOut[2];
+    std::array<float, 6> tolA {};
+    float sag = 0.f, vibPhase = 0.f;
+    bool lastPitchValid = false;
+    uint32_t trasigRng = 0x9E3779B9u;
 public:
     void setUnit(uint32_t seed) { unitSeed = seed; setUnitSeed(seed); }
 };

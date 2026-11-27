@@ -35,7 +35,12 @@ Byggs i 6 steg, ett steg per chatt. Bocka av här när ett steg är klart.
 | SYRAHALT pH-ratt | ingen | ja | behålls |
 
 ## Steg
-- [ ] **1. Motorn:** ny äkta 303-kärna, MOTOR-väljare (gamla motorn finns kvar som "SYRA 2"), KALIBRERING, VIBRATO, TRASIG. Testas med ljudfiler.
+- [x] **1. Motorn:** ny äkta 303-kärna, MOTOR-väljare (gamla motorn finns kvar som "SYRA 2"), KALIBRERING, VIBRATO, TRASIG. Testas med ljudfiler.
+  - Klart 2026-11-27. Motorn: `Source/dsp/SyraAkta.h` + `processAkta` i `SyraEngine.h`. Lyssningsfiler: `tools/render_akta.cpp`.
+  - Uppmätt: accenter i rad blir ljusare med hög resonans (721 -> 1397 Hz) och ligger platt med låg; accenter med låg resonans är nästan dubbelt så starka.
+  - ÄKTA självsvänger inte (som originalet), DJÄVUL gör det med resonansen i botten.
+  - Nya rattar finns som parametrar (automation, Bitwig) men har ingen plats i panelen än: det görs i steg 6.
+  - Inte byggt i JUCE här (ingen JUCE offline): första riktiga bygget sker i Actions.
 - [ ] **2. Sekvenseraren:** polymeter, steglängder, spelriktningar, A–H, sannolikhet, ratchets, mikrotiming, steglås, shuffle, flytta, arpeggiator, skalor.
 - [ ] **3. Modulation:** 3 modulatorer, SVEP (öppnar filtret över 8/16/32 takter), PUMP (sidechain i takt).
 - [ ] **4. Effekter:** ca 12 distmodeller, kompressor före/efter, 5 omflyttbara platser.
