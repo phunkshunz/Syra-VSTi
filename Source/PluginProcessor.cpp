@@ -106,6 +106,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout SyraProcessor::createLayout(
     unit (ParamIDs::vibdjup, "Vibrato djup", 0.f);
     unit (ParamIDs::trasig,  "Trasig", 0.f);
 
+    // SYRA 3: SEKVENSERAREN
+    choice (ParamIDs::seqtakt, "Steg", { "1/8", "1/8T", "1/16", "1/16T", "1/32" }, 2);
+    choice (ParamIDs::seqriktn, "Riktning", { "FRAM", "BAK", "PENDEL", "SLUMP", "SPEGEL" }, 0);
+    p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ParamIDs::acclangd, 1 }, u8 ("Accentlängd"), 0, 16, 0));
+    p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ParamIDs::slidelangd, 1 }, u8 ("Slidelängd"), 0, 16, 0));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamIDs::chans, 1 }, "Sannolikhet", NormalisableRange<float> (0.f, 1.f), 1.f, pct));
+    choice (ParamIDs::arp, "Arp", { "AV", "UPP", "NER", "UPP/NER", "SLUMP", "SOM SPELAT" }, 0);
+    p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ParamIDs::arpokt, 1 }, "Arp oktaver", 1, 3, 1));
+    choice (ParamIDs::variant, "Variant", { "A", "B", "C", "D", "E", "F", "G", "H" }, 0);
+    p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ParamIDs::kedja, 1 }, "Kedja", 1, 8, 1));
+
     // SEKVENSERARE
     boolean (ParamIDs::seqpa, u8 ("Sekvenserare på"), true);
     p.push_back (std::make_unique<AudioParameterInt> (ParameterID { ParamIDs::seqlangd, 1 }, u8 ("Längd"), 1, 16, 16));
@@ -170,6 +181,8 @@ SyraProcessor::SyraProcessor()
     pendingUnit.store (unitSeed);
     pattern = factoryPresets()[0].sound.pat;
     audioPattern = pattern;
+    vars.fill (pattern);   // SYRA 3: alla varianter börjar som en kopia
+    chainPats = vars;
     currentName = juce::String::fromUTF8 (factoryPresets()[0].name.c_str());
     regenModules (303);
 #if SYRA_TEST_UNLOCKED
@@ -287,6 +300,7 @@ SyraParams SyraProcessor::readParams() const
 
 void SyraProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    heldKeys.reserve (16);
     sr = sampleRate;
     engine.prepare (sampleRate);
     engine.setUnit (unitSeed);
@@ -354,6 +368,22 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         }
         else { base[1] = baseSeen[1]; base[2] = baseSeen[2]; }
     }
+    // SYRA 3: VARIANT A-H. Byte sker här (ljudtråden), den nya varianten blir den som redigeras.
+    {
+        const int want = juce::jlimit (0, 7, juce::roundToInt (v (ParamIDs::variant)));
+        if (want != curVar)
+        {
+            const juce::SpinLock::ScopedTryLockType lock (patternLock);
+            if (lock.isLocked())
+            {
+                vars[(size_t) curVar] = pattern;
+                pattern = vars[(size_t) want];
+                curVar = want;
+                audioPattern = pattern;
+                ++patternVersion;
+            }
+        }
+    }
     audioPattern.length = juce::jlimit (1, 16, juce::roundToInt (v (ParamIDs::seqlangd)));
     base[0] = audioPattern;
 
@@ -419,19 +449,34 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         prevSeqOn = seqOn;
     }
 
-    // MIDI: med sekvenseraren på transponerar tangenterna mönstret, annars spelar de rösten direkt
+    // MIDI: med sekvenseraren på transponerar tangenterna mönstret, annars spelar de rösten direkt.
+    // Med ARP på spelar tangenterna arpeggiot (rytmen från mönstret). C0-G0 väljer variant A-H.
+    const bool arpOn = juce::roundToInt (v (ParamIDs::arp)) > 0;
+    if (! arpOn) heldKeys.clear();
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
         const int off = juce::jlimit (0, n - 1, meta.samplePosition);
         if (m.isNoteOn())
         {
-            if (seqOn) rootKey.store (juce::jlimit (12, 84, m.getNoteNumber()));
-            else events.push_back ({ off, 1, m.getNoteNumber(), m.getVelocity() });
+            const int nn = m.getNoteNumber();
+            if (seqOn && nn >= 12 && nn <= 19)
+            {   // C0-G0 väljer variant A-H
+                if (auto* varP = apvts.getParameter (ParamIDs::variant))
+                    varP->setValueNotifyingHost (varP->convertTo0to1 ((float) (nn - 12)));
+            }
+            else if (seqOn && arpOn)
+            {
+                if (std::find (heldKeys.begin(), heldKeys.end(), nn) == heldKeys.end() && heldKeys.size() < 16) heldKeys.push_back (nn);
+            }
+            else if (seqOn) rootKey.store (juce::jlimit (20, 84, nn));
+            else events.push_back ({ off, 1, nn, m.getVelocity() });
         }
         else if (m.isNoteOff())
         {
-            if (! seqOn) events.push_back ({ off, 0, m.getNoteNumber(), 0 });
+            const int nn = m.getNoteNumber();
+            heldKeys.erase (std::remove (heldKeys.begin(), heldKeys.end(), nn), heldKeys.end());
+            if (! seqOn) events.push_back ({ off, 0, nn, 0 });
         }
         else if (m.isAllNotesOff() || m.isAllSoundOff())
             events.push_back ({ off, 2, 0, 0 });
@@ -441,8 +486,20 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     if (seqOn)
     {
         seqEvents.clear();
-        clock.process (n, sr, bpm, ppq, playing, mainPat, root, v (ParamIDs::swing), v (ParamIDs::gate), seqEvents);
-        for (const auto& e : seqEvents) events.push_back ({ e.offset, e.on ? 1 : 0, e.note, e.vel });
+        SeqOptions so = seqOptions();
+        so.held = &heldKeys;
+        const int nChain = juce::jlimit (1, 8, juce::roundToInt (v (ParamIDs::kedja)));
+        if (nChain > 1)
+        {   // KEDJA: varianterna spelas efter varandra, från den valda
+            {
+                const juce::SpinLock::ScopedTryLockType lock (patternLock);
+                if (lock.isLocked()) chainPats = vars;
+            }
+            chainPats[(size_t) curVar] = mainPat;
+            so.chain = chainPats.data(); so.chainStart = curVar; so.chainCount = nChain;
+        }
+        clock.process (n, sr, bpm, ppq, playing, mainPat, root, v (ParamIDs::swing), v (ParamIDs::gate), seqEvents, so);
+        for (const auto& e : seqEvents) events.push_back ({ e.offset, e.on ? 1 : 0, e.note, e.vel, e.cut });
         currentStep.store (clock.currentStep());
         if (midiOutOn)
             for (const auto& e : seqEvents)
@@ -463,7 +520,7 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 eng.process (L + done, R + done, e.offset - done);
                 done = e.offset;
             }
-            if (e.kind == 1) eng.noteOn (e.note, e.vel);
+            if (e.kind == 1) { eng.setStepCutoff (e.cut); eng.noteOn (e.note, e.vel); }
             else if (e.kind == 0) eng.noteOff (e.note);
             else eng.allNotesOff();
         }
@@ -519,8 +576,9 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             const int okt = juce::roundToInt (v (ParamIDs::modOkt[m])) - 1;
             Pattern lp = vav.liveOf (m);
             lp.length = 16;
-            clk.process (n, sr, bpm, ppq, playing, lp, root + 12 * okt, v (ParamIDs::swing), v (ParamIDs::gate), modEvents);
-            for (const auto& e : modEvents) events.push_back ({ e.offset, e.on ? 1 : 0, e.note, e.vel });
+            SeqOptions mo = seqOptions(); mo.seed += (juce::uint32) m * 7919u;
+            clk.process (n, sr, bpm, ppq, playing, lp, root + 12 * okt, v (ParamIDs::swing), v (ParamIDs::gate), modEvents, mo);
+            for (const auto& e : modEvents) events.push_back ({ e.offset, e.on ? 1 : 0, e.note, e.vel, e.cut });
             if (midiOutOn)
                 for (const auto& e : modEvents)
                     midiOut.addEvent (e.on ? juce::MidiMessage::noteOn (1 + m, e.note, (juce::uint8) juce::jlimit (1, 127, e.vel))
@@ -588,6 +646,20 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 }
 
 //==============================================================================
+syra::SeqOptions SyraProcessor::seqOptions() const
+{
+    SeqOptions o;
+    o.rate = juce::jlimit (0, 4, juce::roundToInt (v (ParamIDs::seqtakt)));
+    o.direction = juce::jlimit (0, 4, juce::roundToInt (v (ParamIDs::seqriktn)));
+    o.accLen = juce::roundToInt (v (ParamIDs::acclangd));
+    o.slideLen = juce::roundToInt (v (ParamIDs::slidelangd));
+    o.chance = v (ParamIDs::chans);
+    o.arp = juce::roundToInt (v (ParamIDs::arp));
+    o.arpOct = juce::roundToInt (v (ParamIDs::arpokt));
+    o.seed = unitSeed;
+    return o;
+}
+
 syra::Pattern SyraProcessor::getPattern() const
 {
     const juce::SpinLock::ScopedLockType lock (patternLock);
@@ -736,6 +808,12 @@ juce::ValueTree SyraProcessor::stateWithPattern()
     state.setProperty ("rot", rootKey.load(), nullptr);
     state.setProperty ("monster2", juce::String (getModPattern (1).toString()), nullptr);
     state.setProperty ("monster3", juce::String (getModPattern (2).toString()), nullptr);
+    {   // SYRA 3: varianterna A-H
+        const juce::SpinLock::ScopedLockType lock (patternLock);
+        for (int i = 0; i < 8; ++i)
+            state.setProperty ("var" + juce::String (i), juce::String ((i == curVar ? pattern : vars[(size_t) i]).toString()), nullptr);
+        state.setProperty ("curvar", curVar, nullptr);
+    }
     return state;
 }
 
@@ -766,6 +844,18 @@ void SyraProcessor::restoreFrom (const juce::ValueTree& tree)
         }
     }
     if (! hadMods) regenModules ((juce::uint32) tree.getProperty ("monster", "").toString().hashCode());
+    {   // SYRA 3: varianterna A-H (saknas de: alla blir kopior av mönstret)
+        const juce::SpinLock::ScopedLockType lock (patternLock);
+        for (int i = 0; i < 8; ++i)
+        {
+            Pattern vpat;
+            vars[(size_t) i] = vpat.fromString (tree.getProperty ("var" + juce::String (i), "").toString().toStdString()) ? vpat : pattern;
+        }
+        // samma variant som parametern säger, så ljudtråden inte byter direkt efter laddning
+        curVar = juce::jlimit (0, 7, (int) tree.getProperty ("curvar", 0));
+        curVar = juce::jlimit (0, 7, juce::roundToInt ((float) tree.getChildWithProperty ("id", ParamIDs::variant).getProperty ("value", (float) curVar)));
+        pattern = vars[(size_t) curVar];
+    }
     apvts.replaceState (tree);
     apvts.state.setProperty ("enhet", (int) unitSeed, nullptr);   // presets har ingen egen maskin: behåll denna
     ++patternVersion;

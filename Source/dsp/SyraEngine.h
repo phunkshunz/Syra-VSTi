@@ -561,8 +561,10 @@ public:
                 }
                 const float f0 = 440.f * std::exp2((pitch - 69.f) / 12.f);
 
-                if (smCut < 0.f) { smCut = e.cutoff; smRes = e.resonance; }
-                smCut += (e.cutoff - smCut) * smCoef;
+                // CUTOFF-LÅS från sekvenseraren: steget sätter sin egen cutoff (SYRAHALT läggs på som vanligt)
+                const float cutT = stepCut >= 0.f ? clampf(stepCut + (e.cutoff - p.cutoff), 0.f, 1.f) : e.cutoff;
+                if (smCut < 0.f) { smCut = cutT; smRes = e.resonance; }
+                smCut += (cutT - smCut) * smCoef;
                 smRes += (e.resonance - smRes) * smCoef;
 
                 // ---- brytfrekvens som i 303: ratten + envelope (ENV MOD sänker också botten) + accent
@@ -685,6 +687,9 @@ public:
         for (auto& h : aInHP) { h.setHz(44.5f, fsOS); h.reset(); }
     }
 
+    // CUTOFF-LÅS: -1 = av (ratten gäller), annars 0..1. Gäller ÄKTA och DJÄVUL.
+    void setStepCutoff(float c) { stepCut = c; }
+
     float rnd01() { trasigRng = trasigRng * 1664525u + 1013904223u; return float(trasigRng >> 8) * (1.f / 16777216.f); }
 
 private:
@@ -755,7 +760,7 @@ private:
     OnePoleHP aInHP[2];
     AktaOut aOut[2];
     std::array<float, 6> tolA {};
-    float sag = 0.f, vibPhase = 0.f;
+    float sag = 0.f, vibPhase = 0.f, stepCut = -1.f;
     bool lastPitchValid = false;
     uint32_t trasigRng = 0x9E3779B9u;
 public:

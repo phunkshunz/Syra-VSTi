@@ -334,6 +334,39 @@ int main() {
         std::printf("ÄKTA     %d körningar, största topp %.2f\n", n, worst);
     }
 
+    // ---- SYRA 3: SEKVENSERAREN
+    {
+        auto countOns = [](const Pattern& p, const SeqOptions& o, double bars, int* maxNote = nullptr) {
+            SeqClock clk; clk.reset(); std::vector<SeqEvent> ev;
+            const double bpm = 120.0; const int n = int(bars * 4 * 60.0 / bpm * 44100);
+            for (int pos = 0; pos < n; pos += 256)
+                clk.process(std::min(256, n - pos), 44100, bpm, pos / 44100.0 * bpm / 60.0, true, p, 36, 0.f, 0.5f, ev, o);
+            int ons = 0; for (auto& e : ev) if (e.on) { ++ons; if (maxNote) *maxNote = std::max(*maxNote, e.note); }
+            return ons;
+        };
+        const Pattern all = Pattern::fromShort("0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0");
+        const int rates[5] = { 8, 12, 16, 24, 32 };
+        for (int r = 0; r < 5; ++r) { SeqOptions o; o.rate = r; check(countOns(all, o, 1) == rates[r], "seq: steglängd ger rätt antal toner"); }
+        { SeqOptions o; o.chance = 0.f; check(countOns(all, o, 1) == 0, "seq: sannolikhet 0 = tyst"); }
+        { SeqOptions o; o.chance = 0.5f; const int c = countOns(all, o, 4); check(c > 16 && c < 48, "seq: sannolikhet 50 % ungefär hälften"); }
+        { Pattern p = all; for (auto& t : p.s) t.ratch = 3; SeqOptions o; check(countOns(p, o, 1) == 48, "seq: ratchet 3 = tre slag per steg"); }
+        { Pattern p = all; for (auto& t : p.s) t.nudge = 50; SeqOptions o; check(countOns(p, o, 1.05) == countOns(all, o, 1.05), "seq: dra flyttar men tappar inga toner"); }
+        { Pattern p = Pattern::fromShort("0 1 2 3 4 5 6 7 8 9 10 11 12 0 0 0"); SeqOptions o; o.direction = 1;
+          SeqClock clk; clk.reset(); std::vector<SeqEvent> ev; clk.process(2000, 44100, 120, 0.0, true, p, 36, 0.f, 0.5f, ev, o);
+          check(!ev.empty() && ev[0].note == 36, "seq: baklänges börjar på sista steget"); }
+        { SeqOptions o; std::vector<int> keys { 48, 52, 55 }; o.arp = 1; o.arpOct = 2; o.held = &keys; int mx = 0;
+          countOns(all, o, 1, &mx); check(mx == 55 + 12, "seq: arp upp två oktaver"); }
+        { std::array<Pattern, 8> ch; for (int v = 0; v < 8; ++v) ch[size_t(v)] = Pattern::fromShort(std::to_string(v) + " " + std::to_string(v));
+          for (auto& c : ch) c.length = 2;
+          SeqOptions o; o.chain = ch.data(); o.chainStart = 2; o.chainCount = 3; int mx = 0;
+          countOns(ch[0], o, 1, &mx); check(mx == 36 + 4, "seq: kedja A-H spelar rätt varianter"); }
+        { Pattern p = all; p.s[3].prob = 40; p.s[5].ratch = 2; p.s[7].nudge = 25; p.s[9].cut = 70; Pattern b; b.fromString(p.toString());
+          check(b.toString() == p.toString() && b.s[9].cut == 70 && b.s[5].ratch == 2, "seq: nya stegfält sparas");
+          Pattern old; check(old.fromString(factoryPresets()[0].sound.pat.toString()) && old.toString() == factoryPresets()[0].sound.pat.toString(), "seq: gamla mönster sparas likadant"); }
+        { Pattern p = Pattern::fromShort("0 3 7 12"); transposePattern(p, 2); check(p.s[1].note == 5 && p.s[3].note == 2 && p.s[3].oct == 1, "seq: flytta upp"); }
+        std::printf("SEKV     steglängder, sannolikhet, ratchet, dra, riktning, arp, kedja, sparning testade\n");
+    }
+
     std::printf("%s (%d fel)\n", fails ? "TESTET MISSLYCKADES" : "Allt OK", fails);
     return fails ? 1 : 0;
 }

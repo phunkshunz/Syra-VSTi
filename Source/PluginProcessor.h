@@ -59,6 +59,16 @@ namespace ParamIDs
     inline constexpr const char* vibhast   = "vibhast";
     inline constexpr const char* vibdjup   = "vibdjup";
     inline constexpr const char* trasig    = "trasig";
+    // SYRA 3: sekvenseraren
+    inline constexpr const char* seqtakt   = "seqtakt";
+    inline constexpr const char* seqriktn  = "seqriktn";
+    inline constexpr const char* acclangd  = "acclangd";
+    inline constexpr const char* slidelangd= "slidelangd";
+    inline constexpr const char* chans     = "chans";
+    inline constexpr const char* arp       = "arp";
+    inline constexpr const char* arpokt    = "arpokt";
+    inline constexpr const char* variant   = "variant";
+    inline constexpr const char* kedja     = "kedja";
     // Sekvenserare
     inline constexpr const char* seqpa     = "seqpa";
     inline constexpr const char* seqlangd  = "seqlangd";
@@ -128,6 +138,7 @@ public:
 
     // --- mönstret (GUI <-> ljudtråd) ---
     syra::Pattern getPattern() const;
+    syra::SeqOptions seqOptions() const;
     void setPattern (const syra::Pattern& p);
     std::atomic<int> patternVersion { 0 };
 
@@ -177,7 +188,12 @@ private:
     syra::Pattern pattern, audioPattern;
     mutable juce::SpinLock patternLock;
     std::vector<syra::SeqEvent> seqEvents;
-    struct Ev { int offset; int kind; int note; int vel; }; // kind: 1 on, 0 off, 2 alla av
+    struct Ev { int offset; int kind; int note; int vel; float cut = -1.f; }; // kind: 1 on, 0 off, 2 alla av
+    // SYRA 3: varianter A-H (den som redigeras ligger i 'pattern'), ARP-tangenter
+    std::array<syra::Pattern, 8> vars;
+    int curVar = 0;
+    std::array<syra::Pattern, 8> chainPats;
+    std::vector<int> heldKeys;
     std::vector<Ev> events;
     std::vector<float> bufL, bufR;
     double sr = 44100.0;

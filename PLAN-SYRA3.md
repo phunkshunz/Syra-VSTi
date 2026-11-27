@@ -41,7 +41,13 @@ Byggs i 6 steg, ett steg per chatt. Bocka av här när ett steg är klart.
   - ÄKTA självsvänger inte (som originalet), DJÄVUL gör det med resonansen i botten.
   - Nya rattar finns som parametrar (automation, Bitwig) men har ingen plats i panelen än: det görs i steg 6.
   - Inte byggt i JUCE här (ingen JUCE offline): första riktiga bygget sker i Actions.
-- [ ] **2. Sekvenseraren:** polymeter, steglängder, spelriktningar, A–H, sannolikhet, ratchets, mikrotiming, steglås, shuffle, flytta, arpeggiator, skalor.
+- [x] **2. Sekvenseraren:** polymeter, steglängder, spelriktningar, A–H, sannolikhet, ratchets, mikrotiming, steglås, shuffle, flytta, arpeggiator, skalor.
+  - Klart 2026-11-27. `SeqOptions` + utökad `SeqClock` i `SyraPattern.h`; standardvärden = exakt som SYRA 2.
+  - Per steg: SANNOLIKHET, RATCHET 1-4, DRA 0-75 %, CUTOFF-LÅS (sparas bakåtkompatibelt i mönstersträngen).
+  - Globalt: STEG (1/8, 1/8T, 1/16, 1/16T, 1/32), RIKTNING (fram, bak, pendel, slump, spegel), ACCENT-/SLIDELÄNGD (polymeter),
+    SANNOLIKHET, ARP (upp, ner, upp/ner, slump, som spelat, 1-3 okt), VARIANT A-H (C0-G0 byter), KEDJA 1-8 (upp till 128 steg).
+  - Shuffle: den befintliga swingen är redan MPC-stil (50-75 %). Fem nya skalor. FLYTTA (transponera), SPEGLA, SKIFTA.
+  - Per-steg-fälten och flytta/spegla får knappar i panelen i steg 6.
 - [ ] **3. Modulation:** 3 modulatorer, SVEP (öppnar filtret över 8/16/32 takter), PUMP (sidechain i takt).
 - [ ] **4. Effekter:** ca 12 distmodeller, kompressor före/efter, 5 omflyttbara platser.
 - [ ] **5. Presets:** 200 ljud + 400 mönster, inga riktiga label- eller artistnamn.
