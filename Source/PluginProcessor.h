@@ -175,6 +175,8 @@ public:
     syra::ModParams modParams() const;
     void readFx (syra::SyraParams& p) const;      // SYRA 3: effekter parametrar -> ljud
     void writeFx (const syra::SyraParams& p);     // och tillbaka (när ett ljud laddas)
+    void readSeqMod (syra::SyraSound& s) const;   // SYRA 3: sekvenserare + modulation i ljudet
+    void writeSeqMod (const syra::SyraSound& s);
     void setPattern (const syra::Pattern& p);
     std::atomic<int> patternVersion { 0 };
 

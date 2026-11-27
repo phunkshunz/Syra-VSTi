@@ -298,7 +298,7 @@ int main() {
         check(b.s[3].note == keep3.note && b.s[9].on == keep9.on, "lås: mutation rör inte låsta steg");
         Pattern back; back.fromString(b.toString());
         check(back.s[3].lock && back.s[9].lock && ! back.s[0].lock, "lås: sparas och läses tillbaka");
-        int newBanks = 0; for (const auto& pr : factoryPresets()) newBanks += pr.bank >= 12;
+        int newBanks = 0; for (const auto& pr : factoryPresets()) newBanks += pr.bank >= 12 && pr.bank < 15;
         std::printf("LÅS      ok, %d presets totalt, %d i de nya bankerna\n", int(factoryPresets().size()), newBanks);
         check(newBanks == 30, "30 nya ljud");
     }

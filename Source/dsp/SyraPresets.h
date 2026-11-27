@@ -3,6 +3,7 @@
 #pragma once
 #include "SyraEngine.h"
 #include "SyraPattern.h"
+#include "SyraMod.h"
 #include <string>
 #include <vector>
 
@@ -40,6 +41,9 @@ struct SyraSound {
     int transpose = 0;
     bool seqOn = true;
     Pattern pat;
+    // SYRA 3: sekvenserarens inställningar och modulationen följer med ljudet
+    SeqOptions seq;
+    ModParams mod;
 };
 
 struct SyraPreset {
@@ -53,7 +57,9 @@ inline const std::vector<std::string>& bankNames() {
         "SYRABAD", "BETONGHALL", "KÄLLARMINIMAL", "KLIBBIGT GROOVE", "DUBBKAMMARE", "INDUSTRIRÖK",
         "LUTBAD", "FRÄTSÅR", "GUMMIBAS", "METALLROST", "RAVELAGER", "PRATANDE SYRA",
         // SYRA 2
-        "DJÄVULSFISK", "GRUNDBAS", "SKRIKSYRA"
+        "DJÄVULSFISK", "GRUNDBAS", "SKRIKSYRA",
+        // SYRA 3
+        "ÄKTA KRETS", "MASKINPARK", "POLYRYTM", "PUMPHALL", "DISTVERKSTAD", "RÖRELSE"
     };
     return b;
 }
@@ -76,6 +82,12 @@ inline PatternStyle bankStyle(int bank) {
         case 12: s = { 0.80f, 0.40f, 0.40f, 0.30f, 0.25f, 0.05f, Scale::MollPenta, 16 }; break;   // DJÄVULSFISK
         case 13: s = { 0.70f, 0.65f, 0.30f, 0.20f, 0.10f, 0.10f, Scale::Frygisk,   16 }; break;   // GRUNDBAS: jackin, mycket grundton
         case 14: s = { 0.85f, 0.35f, 0.55f, 0.30f, 0.30f, 0.05f, Scale::Kromatisk, 16 }; break;   // SKRIKSYRA
+        case 15: s = { 0.80f, 0.45f, 0.35f, 0.30f, 0.25f, 0.05f, Scale::MollPenta,  16 }; break;  // ÄKTA KRETS
+        case 16: s = { 0.75f, 0.45f, 0.35f, 0.30f, 0.20f, 0.05f, Scale::Dorisk,     16 }; break;  // MASKINPARK
+        case 17: s = { 0.85f, 0.40f, 0.40f, 0.35f, 0.20f, 0.05f, Scale::Frygisk,    16 }; break;  // POLYRYTM
+        case 18: s = { 0.80f, 0.55f, 0.40f, 0.20f, 0.20f, 0.05f, Scale::Moll,       16 }; break;  // PUMPHALL
+        case 19: s = { 0.85f, 0.40f, 0.45f, 0.25f, 0.25f, 0.05f, Scale::Blues,      16 }; break;  // DISTVERKSTAD
+        case 20: s = { 0.70f, 0.40f, 0.30f, 0.40f, 0.20f, 0.05f, Scale::HarmMoll,   16 }; break;  // RÖRELSE
         default: s = { 0.75f, 0.40f, 0.45f, 0.35f, 0.20f, 0.05f, Scale::Moll,      16 }; break;
     }
     return s;
@@ -157,6 +169,65 @@ inline SyraSound bankBase(int bank, int variant) {
             p.dfFilterFM = 0.18f + 0.05f * float(variant % 5); p.dfMuffler = 0.45f; p.dfSweep = 0.72f;
             p.dfAmpDecay = variant % 2 ? 0.55f : 1.f;
             p.distMix = 0.1f; p.delayMix = 0.14f; p.roomMix = 0.1f; s.gate = 0.55f;
+            p.motor = 2;   // SYRA 3: DJÄVUL-motorn
+            break;
+        // ---------------- SYRA 3 ----------------
+        case 15: // ÄKTA KRETS – bara 303:an, inga effekter: kretsen, accenten och resonansen
+            p.motor = 0; p.filterType = FilterType::Diod;
+            p.cutoff = 0.22f + 0.03f * float(variant % 4); p.resonance = 0.80f + 0.02f * float(variant % 5);
+            p.envMod = 0.55f + 0.04f * float(variant % 3); p.decay = 0.35f + 0.05f * float(variant % 4);
+            p.accent = 0.8f; p.wow = 0.6f; p.slideTime = 0.35f; p.analog = 0.5f;
+            p.waveform = variant % 3 == 1 ? 1.f : 0.f;
+            p.syrahaltPH = 7.f; p.distMix = 0.f; p.delayMix = 0.f; p.roomMix = 0.f; s.gate = 0.55f;
+            break;
+        case 16: { // MASKINPARK – tio olika maskiner: kalibrering och ålder
+            p.motor = 0; p.filterType = FilterType::Diod;
+            p.cutoff = 0.28f; p.resonance = 0.82f; p.envMod = 0.6f; p.decay = 0.4f; p.accent = 0.78f; p.wow = 0.55f;
+            std::mt19937 r(uint32_t(1600 + variant * 31));
+            std::uniform_real_distribution<float> u(0.15f, 0.85f);
+            p.kal.vcf = u(r); p.kal.res = u(r); p.kal.acc = u(r); p.kal.env = u(r); p.kal.decay = u(r);
+            p.kal.slide = u(r); p.kal.pw = u(r); p.kal.saw = u(r); p.kal.bleed = u(r);
+            p.analog = 0.6f + 0.04f * float(variant % 5); p.age = variant % 3 == 2 ? 0.35f + 0.05f * float(variant % 4) : 0.f;
+            p.waveform = variant % 4 == 3 ? 1.f : 0.f;
+            p.distMix = 0.08f; p.roomMix = 0.06f; s.gate = 0.55f;
+            break;
+        }
+        case 17: // POLYRYTM – accent och slide i egna längder, ratchets och sannolikhet
+            p.motor = 0; p.filterType = variant % 4 == 3 ? FilterType::Etsa : FilterType::Diod;
+            p.cutoff = 0.3f; p.resonance = 0.84f; p.envMod = 0.62f; p.decay = 0.32f; p.accent = 0.85f; p.wow = 0.7f;
+            p.distMix = 0.12f; p.delayMix = 0.14f; p.delayBeats = 0.75f; s.gate = 0.5f;
+            { static const int al[10] = { 7, 5, 9, 11, 13, 3, 7, 5, 15, 9 }, sl[10] = { 5, 7, 6, 3, 9, 11, 4, 13, 7, 10 };
+              s.seq.accLen = al[variant % 10]; s.seq.slideLen = sl[variant % 10]; }
+            s.seq.chance = variant % 3 == 2 ? 0.85f : 1.f;
+            s.seq.rate = variant == 6 ? 3 : 2;
+            break;
+        case 18: // PUMPHALL – SVEP som bygger och PUMP som andas med kicken
+            p.motor = variant % 3 == 2 ? 2 : 0; p.filterType = FilterType::Diod;
+            p.cutoff = 0.25f; p.resonance = 0.86f; p.envMod = 0.6f; p.decay = 0.3f; p.accent = 0.8f; p.wow = 0.65f;
+            p.distType = int(DistType::Overdrive); p.distMix = 0.3f; p.distAmount = 0.45f;
+            p.roomMix = 0.12f; p.roomSize = 0.5f; p.delayMix = 0.1f; s.gate = 0.5f;
+            s.mod.svep = 0.7f + 0.03f * float(variant % 10); s.mod.svepLen = variant % 3; s.mod.svepForm = variant % 4 == 3 ? 1 : 0;
+            s.mod.pump = 0.45f + 0.04f * float(variant % 8); s.mod.pumpRel = 0.35f + 0.05f * float(variant % 5);
+            s.mod.pumpTakt = variant == 7 ? 1 : 0;
+            break;
+        case 19: // DISTVERKSTAD – en distmodell per ljud, med KOMP
+            p.motor = 0; p.filterType = FilterType::Diod;
+            p.cutoff = 0.3f; p.resonance = 0.8f; p.envMod = 0.58f; p.decay = 0.3f; p.accent = 0.8f; p.wow = 0.6f;
+            p.distType = 1 + variant % 11; p.distMix = 0.55f; p.distAmount = 0.5f; p.distTone = 0.55f;
+            p.komp = 0.35f; p.kompPos = variant % 2; p.volume = 0.6f;
+            p.roomMix = 0.08f; s.gate = 0.5f;
+            break;
+        case 20: // RÖRELSE – modulatorer, fas, flanger och chorus: linjen ändrar sig hela tiden
+            p.motor = 0; p.filterType = variant % 3 == 2 ? FilterType::Frata : FilterType::Diod;
+            p.cutoff = 0.3f; p.resonance = 0.8f; p.envMod = 0.6f; p.decay = 0.38f; p.accent = 0.75f; p.wow = 0.6f;
+            p.delayMix = 0.16f; p.roomMix = 0.1f; s.gate = 0.55f;
+            s.mod.slot[0] = { int(ModShape::MjukSlump), 4 + variant % 3, 1.f, int(ModDest::Syrahalt), 0.35f };
+            s.mod.slot[1] = { int(ModShape::Sinus), 5 + variant % 3, 1.f, int(ModDest::Cutoff), 0.3f };
+            s.mod.slot[2] = { int(ModShape::Triangel), 6, 1.f, int(ModDest::Reso), 0.15f };
+            if (variant % 3 == 0) { p.fasMix = 0.6f; p.fasFb = 0.5f; }
+            else if (variant % 3 == 1) { p.flangMix = 0.45f; p.flangFb = 0.6f; }
+            else { p.chorusMix = 0.5f; }
+            if (variant % 4 == 3) { p.vibDepth = 0.2f; p.vibRate = 0.45f; }
             break;
         case 13: // GRUNDBAS – avskalad jackin-bas: kort syra ovanpå ett fett GRUND-lager
             p.filterType = variant % 2 ? FilterType::Etsa : FilterType::Diod;
@@ -189,7 +260,7 @@ inline SyraSound bankBase(int bank, int variant) {
 
 inline const std::vector<SyraPreset>& factoryPresets() {
     static const std::vector<SyraPreset> list = [] {
-        static const char* names[15][10] = {
+        static const char* names[21][10] = {
             { "Syrabad", "Saltsyra", "Svavelsyra", "Ättika", "Citronsyra", "Myrsyra", "Fosforsyra", "Vinsyra", "Mjölksyra", "Kolsyra" },
             { "Betonghall", "Lastkaj", "Armeringsjärn", "Pålkran", "Gjuteri", "Valsverk", "Smedja", "Traverskran", "Stålbalk", "Nitpistol" },
             { "Källartrappa", "Torrboll", "Spikmatta", "Glödtråd", "Tändsticka", "Nålstick", "Knappnål", "Pipett", "Droppräknare", "Mikrometer" },
@@ -205,9 +276,15 @@ inline const std::vector<SyraPreset>& factoryPresets() {
             { "Djävulsfisk", "Svavelfena", "Helvetesgap", "Gälbrand", "Bottenfisk", "Fiskfjäll", "Svanssvep", "Djuphavsljus", "Ålgrop", "Hajtand" },
             { "Grundbas", "Källargolv", "Gjutform", "Fundament", "Pålning", "Bärlinje", "Plintar", "Bjälklag", "Grundmur", "Dränering" },
             { "Skriksyra", "Fluorvätesyra", "Pikrinsyra", "Klorsulfon", "Supersyra", "Rykande Svavel", "Nitrersyra", "Perklorsyra", "Brännkula", "Frätskrik" },
+            { "Äkta Krets", "Diodstege", "Kondensator", "Transistor", "Kopplingsdäck", "Lödtenn", "Kretskort", "Trimpot", "Spänningsdelare", "Silverlåda" },
+            { "Maskin Ett", "Serienummer", "Fabriksfel", "Vindsfynd", "Loppisfynd", "Gammal Trotjänare", "Skruvad Maskin", "Lånemaskin", "Reservdel", "Sista Exemplaret" },
+            { "Polyrytm", "Sjutakt", "Femma Mot Sju", "Udda Varv", "Glidande Fas", "Tretal", "Sned Cirkel", "Triolsyra", "Femtonsteg", "Förskjutning" },
+            { "Pumphall", "Andning", "Kolvslag", "Tryckluft", "Hydraulik", "Bälg", "Lungkraft", "Pumpstation", "Sugventil", "Ångslag" },
+            { "Kiseldiod", "Germaniumtrans", "Rörförstärkare", "Mellanregister", "Op-amp", "Grindfuzz", "Mixerkanal", "Rullband", "Vågvikare", "Bitkross" },
+            { "Rörelse", "Tidvatten", "Strömvirvel", "Fasförskjutning", "Kvicksilver", "Pendel", "Ebb och Flod", "Svävning", "Dyning", "Vattenhjul" },
         };
         // första presetet i varje bank har en handskriven linje
-        static const char* hand[15] = {
+        static const char* hand[21] = {
             "0A 0 +0S 12 0A 3 - 3AS 0 10S 12A 0 7S 0A +0 3S",
             "0A 0 0 1A 0 0 - 0AS 1 0A 0 0 +0A 0 1S 0",
             "0 - - 0A - 7S 0 - - 0 - +0A - 0S 3 -",
@@ -223,6 +300,12 @@ inline const std::vector<SyraPreset>& factoryPresets() {
             "0A 0 +0S 3 0 10A 0S 7 0A +0 3S 0 0A 7S 10 0",
             "0A - 0 0 - 0A 1 - 0A - 0 0S 1 - 0A 0",
             "0A +0A 1S 0A 6 +0AS 0A 11 0A 1 +0A 0S 6A 0 +1AS 0",
+            "0A 0 12S 0 3A 0 -10S 0 0A 7 0S 12 0A 3S 5 0",
+            "0 0A 0 0 0S 12A 0 0 3 0A 0S 0 -10 0A 0 7S",
+            "0A 0 3S 0 7A 0 0S 12 0 3A 0 7S 0 0A 10 0S",
+            "0A 0 0 0 0A 0 +0S 0 0A 0 3 0 0A 0 +0S 7",
+            "0A 0 1S 0 0A 6 0 0S 0A 1 0 6S 0A 0 +0A 0",
+            "0S - 7 0A - 3S 0 - 10S - 0A 5 - 7S 0 -",
         };
         std::vector<SyraPreset> out;
         for (int b = 0; b < int(bankNames().size()); ++b) {
@@ -247,6 +330,12 @@ inline const std::vector<SyraPreset>& factoryPresets() {
                     randomizePattern(s.pat, bankStyle(b), rng);
                 } else {
                     s.pat = Pattern::fromShort(hand[b]);
+                }
+                if (b == 17) {   // POLYRYTM: ratchets och sannolikhet på några steg
+                    std::mt19937 r2(uint32_t(1700 + v));
+                    std::uniform_int_distribution<int> st(1, 15);
+                    for (int k = 0; k < 2; ++k) s.pat.s[size_t(st(r2))].ratch = 2 + (v + k) % 2;
+                    for (int k = 0; k < 3; ++k) s.pat.s[size_t(st(r2))].prob = 55 + 10 * k;
                 }
                 pr.sound = s;
                 out.push_back(pr);

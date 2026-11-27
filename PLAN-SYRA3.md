@@ -58,7 +58,12 @@ Byggs i 6 steg, ett steg per chatt. Bocka av här när ett steg är klart.
     (nivåerna uppmätta och utjämnade inom 1 dB). KOMP enratt, före eller efter disten.
   - 5 platser i valfri ordning: CHORUS, FLANGER, FAS, DELAY, RUM, EQ (3 band ±12 dB), LIMIT. Standard: DELAY, RUM, CHORUS, FAS, EQ (= samma ljud som innan).
   - Gäller ÄKTA och DJÄVUL; SYRA 2 har kvar sin gamla kedja.
-- [ ] **5. Presets:** 200 ljud + 400 mönster, inga riktiga label- eller artistnamn.
+- [x] **5. Presets:** 200 ljud + 400 mönster, inga riktiga label- eller artistnamn.
+  - Klart 2026-11-27. 210 ljud: de 150 gamla (spelar nu på ÄKTA, DJÄVULSFISK på DJÄVUL) + 6 nya banker à 10:
+    ÄKTA KRETS, MASKINPARK (kalibrering/ålder), POLYRYTM (polymeter, ratchets, sannolikhet), PUMPHALL (SVEP + PUMP),
+    DISTVERKSTAD (en distmodell per ljud), RÖRELSE (modulatorer + fas/flanger/chorus).
+  - Ljuden bär nu med sig sekvenserarens inställningar och modulationen.
+  - Mönsterbibliotek (400 separata mönster) parkerat: kräver en bläddrare i panelen. Tärningarna + A-H täcker det tills vidare.
 - [ ] **6. Panel och bygge:** kompakt panel med 303-raden först, CLAP + rattsidor för Bitwig/Launch Control, fristående app, bygge i Actions.
 
 Parkerat: import av TD-3/TB-03-mönster, mönster från ljudfil, mikrotonal stämning (MTS-ESP).

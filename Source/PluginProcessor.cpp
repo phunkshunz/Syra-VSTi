@@ -716,6 +716,31 @@ void SyraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 }
 
 //==============================================================================
+void SyraProcessor::readSeqMod (SyraSound& s) const
+{
+    s.seq = seqOptions();
+    s.mod = modParams();
+}
+
+void SyraProcessor::writeSeqMod (const SyraSound& s)
+{
+    setParam (ParamIDs::seqtakt, (float) s.seq.rate);      setParam (ParamIDs::seqriktn, (float) s.seq.direction);
+    setParam (ParamIDs::acclangd, (float) s.seq.accLen);   setParam (ParamIDs::slidelangd, (float) s.seq.slideLen);
+    setParam (ParamIDs::chans, s.seq.chance);
+    setParam (ParamIDs::arp, (float) s.seq.arp);           setParam (ParamIDs::arpokt, (float) s.seq.arpOct);
+    for (int m = 0; m < 3; ++m)
+    {
+        const auto& sl = s.mod.slot[(size_t) m];
+        setParam (ParamIDs::lfoForm[m], (float) sl.shape); setParam (ParamIDs::lfoTakt[m], (float) sl.rate);
+        setParam (ParamIDs::lfoHz[m], sl.hz);              setParam (ParamIDs::lfoMal[m], (float) sl.dest);
+        setParam (ParamIDs::lfoMangd[m], sl.amount);
+    }
+    setParam (ParamIDs::svep, s.mod.svep);                 setParam (ParamIDs::sveplangd, (float) s.mod.svepLen);
+    setParam (ParamIDs::svepform, (float) s.mod.svepForm);
+    setParam (ParamIDs::pump, s.mod.pump);                 setParam (ParamIDs::pumprel, s.mod.pumpRel);
+    setParam (ParamIDs::pumptakt, (float) s.mod.pumpTakt);
+}
+
 void SyraProcessor::readFx (SyraParams& p) const
 {
     p.distType = juce::jlimit (0, (int) DistType::Count - 1, juce::roundToInt (v (ParamIDs::disttyp)));
@@ -849,6 +874,7 @@ void SyraProcessor::loadSound (const SyraSound& s)
     setParam (ParamIDs::vibhast, p.vibRate);        setParam (ParamIDs::vibdjup, p.vibDepth);
     setParam (ParamIDs::trasig, p.trasig);
     writeFx (p);
+    writeSeqMod (s);
     setPattern (s.pat);
     regenModules ((juce::uint32) juce::String (s.pat.toString()).hashCode());
 }
@@ -893,6 +919,7 @@ SyraSound SyraProcessor::currentSound() const
     p.vibRate = v (ParamIDs::vibhast);      p.vibDepth = v (ParamIDs::vibdjup);
     p.trasig = v (ParamIDs::trasig);
     readFx (p);
+    readSeqMod (s);
     s.pat = getPattern();
     return s;
 }
