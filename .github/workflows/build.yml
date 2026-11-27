@@ -25,11 +25,6 @@ jobs:
       - name: Bygg
         run: cmake --build build --config Release --parallel 4
 
-      - name: Testa ljudmotorn
-        run: |
-          clang++ -O2 -std=c++17 tests/engine_test.cpp -o build/engine_test
-          ./build/engine_test
-
       - name: Signera (ad hoc) och packa
         run: |
           ART=build/Syra_artefacts/Release
@@ -38,6 +33,9 @@ jobs:
           cp -R "$ART/AU/SYRA.component" dist/SYRA-macOS/
           codesign --force --deep -s - dist/SYRA-macOS/SYRA.vst3
           codesign --force --deep -s - dist/SYRA-macOS/SYRA.component
+          # SYRA 3: CLAP och fristående app (om de byggdes)
+          if [ -d "$ART/CLAP/SYRA.clap" ]; then cp -R "$ART/CLAP/SYRA.clap" dist/SYRA-macOS/ && codesign --force --deep -s - dist/SYRA-macOS/SYRA.clap; fi
+          if [ -d "$ART/Standalone/SYRA.app" ]; then cp -R "$ART/Standalone/SYRA.app" dist/SYRA-macOS/ && codesign --force --deep -s - dist/SYRA-macOS/SYRA.app; fi
           cp installer/installera.command dist/SYRA-macOS/
           chmod +x dist/SYRA-macOS/installera.command
           cp installer/LAS_MIG.txt dist/SYRA-macOS/
@@ -68,6 +66,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist/SYRA-Windows | Out-Null
           Copy-Item -Recurse build/Syra_artefacts/Release/VST3/SYRA.vst3 dist/SYRA-Windows/
+          if (Test-Path build/Syra_artefacts/Release/CLAP/SYRA.clap) { Copy-Item build/Syra_artefacts/Release/CLAP/SYRA.clap dist/SYRA-Windows/ }
+          if (Test-Path build/Syra_artefacts/Release/Standalone/SYRA.exe) { Copy-Item build/Syra_artefacts/Release/Standalone/SYRA.exe dist/SYRA-Windows/ }
           Copy-Item installer/installera.bat dist/SYRA-Windows/
           Copy-Item installer/LAS_MIG.txt dist/SYRA-Windows/
           Copy-Item installer/README_EN.txt dist/SYRA-Windows/
@@ -83,6 +83,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Motortestet körs här (Linux-minuter är billigast; Mac-minuter räknas tio gånger)
+      - name: Testa ljudmotorn
+        run: |
+          g++ -O2 -std=c++17 tests/engine_test.cpp -o engine_test
+          ./engine_test
+
       - name: Installera beroenden
         run: |
           sudo apt-get update
@@ -92,7 +98,7 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Bygg
-        run: cmake --build build --config Release --target Syra_VST3 Syra_LV2 -j 4
+        run: cmake --build build --config Release --target Syra_VST3 Syra_LV2 Syra_CLAP -j 4
 
       - name: Paketera
         run: |
@@ -100,6 +106,7 @@ jobs:
           for t in Syra; do
             cp -R build/${t}_artefacts/Release/VST3/*.vst3 dist/SYRA/
             cp -R build/${t}_artefacts/Release/LV2/*.lv2 dist/SYRA/
+            if ls build/${t}_artefacts/Release/CLAP/*.clap >/dev/null 2>&1; then cp -R build/${t}_artefacts/Release/CLAP/*.clap dist/SYRA/; fi
           done
           cp scripts/installera-linux.sh dist/SYRA/
           cp installer/LAS_MIG.txt installer/README_EN.txt dist/SYRA/

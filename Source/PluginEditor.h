@@ -160,6 +160,28 @@ private:
 };
 
 //==============================================================================
+// SYRA 3: ett spår per steg för SANNOLIKHET, RATCHET, DRA eller CUTOFF-LÅS. Dra upp/ner i staplarna.
+class StepLane : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit StepLane (SyraProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent& e) override { edit (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { edit (e); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override;
+    void refresh() { pat = proc.getPattern(); repaint(); }
+    int lane = 0;   // 0 SANNOLIKHET, 1 RATCHET, 2 DRA, 3 CUTOFF-LÅS
+    int playing = -1;
+    juce::Colour accent = SyraColours::acid;
+
+private:
+    void edit (const juce::MouseEvent&);
+    float valueOf (const syra::Step&) const;
+    SyraProcessor& proc;
+    syra::Pattern pat;
+};
+
+//==============================================================================
 // VÄVEN: de tre slingorna som spelas just nu, en rad per modul. Ljusstyrkan är modulens volym.
 class WeaveView : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
@@ -235,7 +257,7 @@ private:
     PanelButton fliksSeq { "SEKVENS", PanelButton::Small }, flikVav { juce::String::fromUTF8 ("VÄVEN"), PanelButton::Small };
     PanelButton flikDjavul { juce::String::fromUTF8 ("DJÄVUL"), PanelButton::Small };
     bool visaVav = false;
-    int flik = 0;   // 0 SEKVENS, 1 VÄVEN, 2 DJÄVUL
+    int flik = 0;   // 0 SEKVENS, 1 VÄVEN, 2 DJÄVUL, 3 SEKV+, 4 MOTOR, 5 MOD, 6 FX
     void visaFlik (int tab);
     // SYRA 2: DJÄVUL, GRUND och MIDI
     Knob *kDfFm{}, *kDfSvep{}, *kDfMuff{}, *kDfVca{};
@@ -246,6 +268,32 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> midiAtt;
     MidiDragButton draMidi;
     DiceButton diceDjavul;
+    // SYRA 3: fyra nya flikar
+    PanelButton flikSeq2 { "SEKV+", PanelButton::Small }, flikMotor { "MOTOR", PanelButton::Small },
+                flikMod { "MOD", PanelButton::Small }, flikFx { "FX", PanelButton::Small };
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAtts;
+    juce::ComboBox& choiceBox (juce::ComboBox& b, const char* paramId, const char* tip);
+    // SEKV+
+    juce::ComboBox stegBox, riktnBox, arpBox, variantBox, laneBox;
+    Knob *kArpOkt{}, *kKedja{}, *kAccLen{}, *kSlideLen{}, *kChans{};
+    PanelButton flyttaUpp { "UPP", PanelButton::Small }, flyttaNer { "NER", PanelButton::Small }, speglaButton { "SPEGLA", PanelButton::Small };
+    std::unique_ptr<StepLane> lane;
+    // MOTOR
+    juce::ComboBox motorBox;
+    Knob *kVibHast{}, *kVibDjup{}, *kTrasig{};
+    std::array<Knob*, 9> kKal {};
+    // MOD
+    std::array<juce::ComboBox, 3> lfoFormBox, lfoTaktBox, lfoMalBox;
+    std::array<Knob*, 3> kLfoMangd {}, kLfoHz {};
+    juce::ComboBox svepLangdBox, svepFormBox, pumpTaktBox;
+    Knob *kSvep{}, *kPump{}, *kPumpRel{};
+    // FX
+    juce::ComboBox distTypBox, kompPosBox;
+    std::array<juce::ComboBox, 5> fxBox;
+    Knob *kKomp{}, *kLimit{};
+    std::array<Knob*, 3> kChor {}, kEq {};
+    std::array<Knob*, 4> kFlan {}, kFas {};
+    std::vector<juce::Component*> tabComps (int tab);
 
     ScopeView scopeView;
     PhStrip phStrip;

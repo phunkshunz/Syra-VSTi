@@ -64,6 +64,14 @@ Byggs i 6 steg, ett steg per chatt. Bocka av här när ett steg är klart.
     DISTVERKSTAD (en distmodell per ljud), RÖRELSE (modulatorer + fas/flanger/chorus).
   - Ljuden bär nu med sig sekvenserarens inställningar och modulationen.
   - Mönsterbibliotek (400 separata mönster) parkerat: kräver en bläddrare i panelen. Tärningarna + A-H täcker det tills vidare.
-- [ ] **6. Panel och bygge:** kompakt panel med 303-raden först, CLAP + rattsidor för Bitwig/Launch Control, fristående app, bygge i Actions.
+- [x] **6. Panel och bygge:** kompakt panel med 303-raden först, CLAP + rattsidor för Bitwig/Launch Control, fristående app, bygge i Actions.
+  - Klart 2026-11-27 (kod). Panelen: fyra nya flikar i nedre kortet (SEKV+, MOTOR, MOD, FX), samma fönsterstorlek.
+    SEKV+ har ett stapelspår för värden per steg (sannolikhet, ratchet, dra, cutoff-lås; dubbelklick återställer) och FLYTTA/SPEGLA.
+  - CLAP via clap-juce-extensions (stäng av med -DSYRA_CLAP=OFF om det krånglar), fristående app på Mac/Windows.
+    Installationsskripten lägger CLAP på rätt ställe. Motortestet flyttat till Linux-jobbet (billigast).
+  - **Inte gjort än:** CLAP-rattsidor (remote controls) - API:t i clap-juce-extensions behöver kollas mot källkoden först.
+    Föreslagna sidor: 1 LJUD (cutoff, reso, env mod, decay, accent, wow, drive, syrahalt), 2 RÖRELSE (svep, pump, mod 1-3 mängd, vib djup, trasig, slide),
+    3 EFFEKTER (dist, distgrad, komp, delay, rum, fas mix, chorus mix, nivå).
+  - **Inte byggt i JUCE här** (ingen JUCE offline). Första riktiga bygget sker i Actions: titta efter kompileringsfel där.
 
 Parkerat: import av TD-3/TB-03-mönster, mönster från ljudfil, mikrotonal stämning (MTS-ESP).

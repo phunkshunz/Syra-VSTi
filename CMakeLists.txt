@@ -12,6 +12,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(SYRA_TOOLS "Bygg aven WAV-renderarna (syra_render, syra_presets, syra_akta)" OFF)
+option(SYRA_CLAP "Bygg aven CLAP (via clap-juce-extensions)" ON)
+include(FetchContent)
 
 # JUCE hämtas vid bygget (eller från JUCE_DIR om den finns lokalt)
 if(DEFINED JUCE_DIR AND EXISTS "${JUCE_DIR}/CMakeLists.txt")
@@ -30,6 +32,10 @@ endif()
 set(SYRA_FORMATS VST3)
 if(APPLE)
     list(APPEND SYRA_FORMATS AU)
+endif()
+# SYRA 3: fristående app på Mac och Windows
+if(APPLE OR WIN32)
+    list(APPEND SYRA_FORMATS Standalone)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND SYRA_FORMATS LV2)
@@ -80,6 +86,24 @@ target_link_libraries(Syra
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+# SYRA 3: CLAP (Bitwig m.fl.). clap-juce-extensions hämtas vid bygget.
+if(SYRA_CLAP)
+    FetchContent_Declare(
+        clap-juce-extensions
+        GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
+        GIT_TAG        main
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_GetProperties(clap-juce-extensions)
+    if(NOT clap-juce-extensions_POPULATED)
+        FetchContent_Populate(clap-juce-extensions)
+        add_subdirectory(${clap-juce-extensions_SOURCE_DIR} ${clap-juce-extensions_BINARY_DIR} EXCLUDE_FROM_ALL)
+    endif()
+    clap_juce_extensions_plugin(TARGET Syra
+        CLAP_ID "com.phunkshunz.syra"
+        CLAP_FEATURES instrument synthesizer mono)
+endif()
 
 # Ljudmotorn utan JUCE: WAV-renderare for att lyssna/testa utan DAW
 if(SYRA_TOOLS)

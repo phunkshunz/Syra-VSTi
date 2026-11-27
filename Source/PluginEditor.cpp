@@ -724,6 +724,91 @@ SyraPanel::SyraPanel (SyraProcessor& p) : proc (p), scopeView (p), grid (p)
 
     addAndMakeVisible (scopeView);
     addAndMakeVisible (phStrip);
+
+    // ================= SYRA 3: SEKV+, MOTOR, MOD, FX =================
+    for (auto* b : { &flikSeq2, &flikMotor, &flikMod, &flikFx }) { b->accent = &accent; addAndMakeVisible (*b); }
+    flikSeq2.onClick  = [this] { visaFlik (3); };
+    flikMotor.onClick = [this] { visaFlik (4); };
+    flikMod.onClick   = [this] { visaFlik (5); };
+    flikFx.onClick    = [this] { visaFlik (6); };
+    flikSeq2.setTooltip (u8 ("Mer sekvenserare: steglängd, riktning, arp, varianter A-H, polymeter och värden per steg."));
+    flikMotor.setTooltip (u8 ("MOTOR: ÄKTA 303-krets, gamla SYRA 2 eller DJÄVUL. Kalibrering, vibrato och trasig."));
+    flikMod.setTooltip (u8 ("Tre modulatorer, SVEP som bygger upp filtret över flera takter, och PUMP i takt."));
+    flikFx.setTooltip (u8 ("12 distmodeller, KOMP och fem effektplatser i valfri ordning."));
+
+    // SEKV+
+    choiceBox (stegBox, ParamIDs::seqtakt, "Steglängd: åttondelar, trioler, sextondelar eller 32-delar.");
+    choiceBox (riktnBox, ParamIDs::seqriktn, "Spelriktning. SPEGEL vänder tonerna runt grundtonen.");
+    choiceBox (arpBox, ParamIDs::arp, "ARP: tangenterna du håller spelas i mönstrets rytm.");
+    choiceBox (variantBox, ParamIDs::variant, "Variant A-H. C0-G0 på klaviaturen byter också.");
+    kArpOkt   = &addKnob (ParamIDs::arpokt, "ARP OKT");
+    kKedja    = &addKnob (ParamIDs::kedja, "KEDJA");
+    kAccLen   = &addKnob (ParamIDs::acclangd, "ACC LÄNGD");
+    kSlideLen = &addKnob (ParamIDs::slidelangd, "SLIDE LÄNGD");
+    kChans    = &addKnob (ParamIDs::chans, "CHANS");
+    kKedja->slider.setTooltip (u8 ("KEDJA: spela varianterna efter varandra, från den valda."));
+    kAccLen->slider.setTooltip (u8 ("POLYMETER: accenterna går i egen längd (0 = som mönstret)."));
+    kSlideLen->slider.setTooltip (u8 ("POLYMETER: slidesen går i egen längd (0 = som mönstret)."));
+    for (auto* b : { &flyttaUpp, &flyttaNer, &speglaButton }) { b->accent = &accent; addAndMakeVisible (*b); }
+    flyttaUpp.onClick = [this] { auto p = proc.getPattern(); syra::transposePattern (p, 1); proc.setPattern (p); };
+    flyttaNer.onClick = [this] { auto p = proc.getPattern(); syra::transposePattern (p, -1); proc.setPattern (p); };
+    speglaButton.onClick = [this] { auto p = proc.getPattern(); syra::invertPattern (p); proc.setPattern (p); };
+    flyttaUpp.setTooltip (u8 ("Flytta alla toner en halvton upp (låsta steg står kvar)."));
+    flyttaNer.setTooltip (u8 ("Flytta alla toner en halvton ner (låsta steg står kvar)."));
+    laneBox.addItemList ({ "SANNOLIKHET", "RATCHET", "DRA", u8 ("CUTOFF-LÅS") }, 1);
+    laneBox.setSelectedId (1, juce::dontSendNotification);
+    laneBox.onChange = [this] { lane->lane = laneBox.getSelectedId() - 1; lane->repaint(); };
+    addAndMakeVisible (laneBox);
+    lane = std::make_unique<StepLane> (proc);
+    lane->setTooltip (u8 ("Dra i staplarna. Dubbelklick återställer steget."));
+    addAndMakeVisible (*lane);
+    lane->refresh();
+
+    // MOTOR
+    choiceBox (motorBox, ParamIDs::motor, "ÄKTA: ny 303-krets. SYRA 2: gamla motorn. DJÄVUL: större omfång, kan självsvänga.");
+    kVibHast = &addKnob (ParamIDs::vibhast, "VIB HAST");
+    kVibDjup = &addKnob (ParamIDs::vibdjup, "VIB DJUP");
+    kTrasig  = &addKnob (ParamIDs::trasig, "TRASIG");
+    kTrasig->slider.setTooltip (u8 ("TRASIG: accenter och slides som ibland slår fel, som en sliten maskin."));
+    {
+        const char* ids[9]   = { ParamIDs::kvcf, ParamIDs::kres, ParamIDs::kacc, ParamIDs::kenv, ParamIDs::kdecay, ParamIDs::kslide, ParamIDs::kpw, ParamIDs::ksaw, ParamIDs::kbleed };
+        const char* names[9] = { "VCF", "RESO", "ACC SVEP", "ENV", "DECAY", "SLIDE", "PULS", "SÅGKRÖK", "LÄCKA" };
+        for (int i = 0; i < 9; ++i)
+        {
+            kKal[(size_t) i] = &addKnob (ids[i], names[i]);
+            kKal[(size_t) i]->slider.setTooltip (u8 ("KALIBRERING: trimmar inne i maskinen. Mitten = fabriksinställd."));
+        }
+    }
+
+    // MOD
+    for (int m = 0; m < 3; ++m)
+    {
+        choiceBox (lfoFormBox[(size_t) m], ParamIDs::lfoForm[m], "Modulatorns form.");
+        choiceBox (lfoTaktBox[(size_t) m], ParamIDs::lfoTakt[m], "Takt (synkad med låten) eller FRI.");
+        choiceBox (lfoMalBox[(size_t) m], ParamIDs::lfoMal[m], "Vad modulatorn styr.");
+        kLfoMangd[(size_t) m] = &addKnob (ParamIDs::lfoMangd[m], "MÄNGD");
+        kLfoHz[(size_t) m]    = &addKnob (ParamIDs::lfoHz[m], "HZ");
+    }
+    kSvep    = &addKnob (ParamIDs::svep, "SVEP");
+    kPump    = &addKnob (ParamIDs::pump, "PUMP");
+    kPumpRel = &addKnob (ParamIDs::pumprel, "RELEASE");
+    kSvep->slider.setTooltip (u8 ("SVEP: öppnar filtret steg för steg över 8, 16 eller 32 takter, som ett klassiskt acid-bygge."));
+    kPump->slider.setTooltip (u8 ("PUMP: duckar hela maskinen på varje slag, som sidechain från en kick."));
+    choiceBox (svepLangdBox, ParamIDs::sveplangd, "Hur många takter svepet tar.");
+    choiceBox (svepFormBox, ParamIDs::svepform, "UPP, UPP/NER eller TRAPPA (ett steg per takt).");
+    choiceBox (pumpTaktBox, ParamIDs::pumptakt, "Hur ofta det pumpar.");
+
+    // FX
+    choiceBox (distTypBox, ParamIDs::disttyp, "Distmodell. Nivån är utjämnad mellan modellerna.");
+    choiceBox (kompPosBox, ParamIDs::komppos, "KOMP före eller efter disten.");
+    kKomp = &addKnob (ParamIDs::komp, "KOMP");
+    for (int i = 0; i < 5; ++i) choiceBox (fxBox[(size_t) i], ParamIDs::fxPlats[i], "Effektplats: ordningen uppifrån och ner.");
+    kChor = { &addKnob (ParamIDs::chorhast, "CH HAST"), &addKnob (ParamIDs::chordjup, "CH DJUP"), &addKnob (ParamIDs::chormix, "CHORUS") };
+    kFlan = { &addKnob (ParamIDs::flanhast, "FL HAST"), &addKnob (ParamIDs::flandjup, "FL DJUP"), &addKnob (ParamIDs::flanfb, "FL ÅTER"), &addKnob (ParamIDs::flanmix, "FLANGER") };
+    kFas  = { &addKnob (ParamIDs::fashast, "FAS HAST"), &addKnob (ParamIDs::fasdjup, "FAS DJUP"), &addKnob (ParamIDs::fasfb, "FAS ÅTER"), &addKnob (ParamIDs::fasmix, "FAS") };
+    kEq   = { &addKnob (ParamIDs::eqlag, "EQ LÅG"), &addKnob (ParamIDs::eqmitt, "EQ MITT"), &addKnob (ParamIDs::eqhog, "EQ HÖG") };
+    kLimit = &addKnob (ParamIDs::limit, "LIMIT");
+
     addAndMakeVisible (grid);
     grid.refresh();
     visaFlik (0);
@@ -859,6 +944,42 @@ void SyraPanel::paint (juce::Graphics& g)
         g.drawFittedText (u8 ("Alla rattar i vila = exakt den gamla SYRA.\n\nGRUND läggs efter disten, så botten blir ren även när syran skriker. Prova FILTER-FM med KAVITATION eller FRÄTA 2."),
                           juce::Rectangle<int> (866, 504, 206, 150), juce::Justification::topLeft, 8);
     }
+    else if (flik == 3)
+    {
+        card (g, { 14, 462, 1072, 204 }, "SEKV+", "polymeter, arp, varianter, värden per steg");
+        g.setFont (syraFont (9.5f, true, 0.15f));
+        g.setColour (dim);
+        g.drawText (u8 ("PER STEG"), 554, 505, 200, 14, juce::Justification::centredLeft);
+    }
+    else if (flik == 4)
+    {
+        card (g, { 14, 462, 1072, 204 }, "MOTOR", "äkta 303-krets · kalibrering");
+        g.setFont (syraFont (9.5f, true, 0.15f));
+        g.setColour (dim);
+        g.drawText (u8 ("KALIBRERING · TRIMMAR INNE I MASKINEN"), 252, 500, 500, 14, juce::Justification::centredLeft);
+        g.setColour (edge);
+        g.drawVerticalLine (236, 504.f, 650.f);
+    }
+    else if (flik == 5)
+    {
+        card (g, { 14, 462, 1072, 204 }, "MOD", "tre modulatorer · svep · pump");
+        g.setFont (syraFont (9.5f, true, 0.15f));
+        g.setColour (dim);
+        g.drawText (u8 ("FORM · TAKT · MÅL"), 26, 500, 300, 12, juce::Justification::centredLeft);
+        g.setColour (edge);
+        g.drawVerticalLine (472, 504.f, 650.f);
+        g.drawVerticalLine (602, 504.f, 650.f);
+    }
+    else if (flik == 6)
+    {
+        card (g, { 14, 462, 1072, 204 }, "FX", "12 distmodeller · komp · fem platser");
+        g.setFont (syraFont (9.5f, true, 0.15f));
+        g.setColour (dim);
+        g.drawText (u8 ("ORDNING"), 206, 486, 100, 12, juce::Justification::centredLeft);
+        g.setColour (edge);
+        g.drawVerticalLine (196, 504.f, 650.f);
+        g.drawVerticalLine (312, 504.f, 650.f);
+    }
     else card (g, { 14, 462, 1072, 204 }, "SEKVENSERARE", "16 steg · följer värdens takt");
 
     // effektgruppernas namn
@@ -947,9 +1068,61 @@ void SyraPanel::resized()
     grid.setBounds (270, 488, 806, 176);
 
     // flikarna
-    fliksSeq.setBounds (764, 468, 90, 22);
-    flikVav.setBounds (858, 468, 90, 22);
-    flikDjavul.setBounds (952, 468, 90, 22);
+    {   // sju flikar på rad
+        PanelButton* tabs[7] = { &fliksSeq, &flikSeq2, &flikVav, &flikDjavul, &flikMotor, &flikMod, &flikFx };
+        for (int i = 0; i < 7; ++i) tabs[i]->setBounds (628 + i * 60, 468, 57, 22);
+    }
+
+    // SEKV+
+    stegBox.setBounds (24, 500, 76, 24);
+    riktnBox.setBounds (104, 500, 92, 24);
+    arpBox.setBounds (200, 500, 110, 24);
+    variantBox.setBounds (314, 500, 66, 24);
+    {
+        Knob* ks[5] = { kArpOkt, kKedja, kAccLen, kSlideLen, kChans };
+        for (int i = 0; i < 5; ++i) placeKnob (*ks[i], { 22 + i * 72, 530, 72, 70 });
+    }
+    flyttaUpp.setBounds (24, 610, 64, 26);
+    flyttaNer.setBounds (92, 610, 64, 26);
+    speglaButton.setBounds (160, 610, 84, 26);
+    laneBox.setBounds (398, 500, 150, 24);
+    lane->setBounds (398, 530, 678, 130);
+
+    // MOTOR
+    motorBox.setBounds (24, 500, 120, 26);
+    placeKnob (*kVibHast, { 22, 536, 66, 74 });
+    placeKnob (*kVibDjup, { 88, 536, 66, 74 });
+    placeKnob (*kTrasig,  { 154, 536, 66, 74 });
+    for (int i = 0; i < 9; ++i) placeKnob (*kKal[(size_t) i], { 250 + i * 80, 520, 80, 86 });
+
+    // MOD
+    for (int m = 0; m < 3; ++m)
+    {
+        const int y = 498 + m * 54;
+        lfoFormBox[(size_t) m].setBounds (24, y + 12, 104, 24);
+        lfoTaktBox[(size_t) m].setBounds (132, y + 12, 96, 24);
+        lfoMalBox[(size_t) m].setBounds (232, y + 12, 104, 24);
+        placeKnob (*kLfoMangd[(size_t) m], { 340, y, 58, 52 });
+        placeKnob (*kLfoHz[(size_t) m],    { 398, y, 58, 52 });
+    }
+    placeKnob (*kSvep, { 490, 498, 76, 84 });
+    svepLangdBox.setBounds (486, 592, 96, 24);
+    svepFormBox.setBounds (486, 622, 96, 24);
+    placeKnob (*kPump,    { 620, 498, 76, 84 });
+    placeKnob (*kPumpRel, { 696, 498, 76, 84 });
+    pumpTaktBox.setBounds (620, 592, 96, 24);
+
+    // FX
+    distTypBox.setBounds (24, 500, 120, 24);
+    placeKnob (*kKomp, { 22, 530, 66, 74 });
+    kompPosBox.setBounds (90, 552, 100, 24);
+    for (int i = 0; i < 5; ++i) fxBox[(size_t) i].setBounds (204, 500 + i * 31, 100, 24);
+    {
+        Knob* row1[8] = { kChor[0], kChor[1], kChor[2], kFlan[0], kFlan[1], kFlan[2], kFlan[3], kLimit };
+        Knob* row2[7] = { kFas[0], kFas[1], kFas[2], kFas[3], kEq[0], kEq[1], kEq[2] };
+        for (int i = 0; i < 8; ++i) placeKnob (*row1[i], { 320 + i * 68, 496, 68, 76 });
+        for (int i = 0; i < 7; ++i) placeKnob (*row2[i], { 320 + i * 68, 580, 68, 76 });
+    }
 
     // DJÄVUL och GRUND (samma kort)
     for (int i = 0; i < 4; ++i)
@@ -1224,6 +1397,127 @@ void SyraPanel::loadPresetFile()
 }
 
 //==============================================================================
+//==============================================================================
+// SYRA 3: hjälp för valrutor och flikarnas innehåll
+juce::ComboBox& SyraPanel::choiceBox (juce::ComboBox& b, const char* paramId, const char* tip)
+{
+    if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (proc.apvts.getParameter (paramId)))
+        for (int i = 0; i < c->choices.size(); ++i) b.addItem (sprak::tr (c->choices[i]), i + 1);
+    b.setTooltip (u8 (tip));
+    addAndMakeVisible (b);
+    comboAtts.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, paramId, b));
+    return b;
+}
+
+std::vector<juce::Component*> SyraPanel::tabComps (int tab)
+{
+    std::vector<juce::Component*> v;
+    auto knob = [&v] (Knob* k) { if (k != nullptr) { v.push_back (&k->slider); v.push_back (&k->label); } };
+    switch (tab)
+    {
+        case 3:
+            for (auto* c : std::initializer_list<juce::Component*> { &stegBox, &riktnBox, &arpBox, &variantBox, &laneBox, &flyttaUpp, &flyttaNer, &speglaButton, lane.get() }) v.push_back (c);
+            for (auto* k : { kArpOkt, kKedja, kAccLen, kSlideLen, kChans }) knob (k);
+            break;
+        case 4:
+            v.push_back (&motorBox);
+            for (auto* k : { kVibHast, kVibDjup, kTrasig }) knob (k);
+            for (auto* k : kKal) knob (k);
+            break;
+        case 5:
+            for (int m = 0; m < 3; ++m) { v.push_back (&lfoFormBox[(size_t) m]); v.push_back (&lfoTaktBox[(size_t) m]); v.push_back (&lfoMalBox[(size_t) m]);
+                                          knob (kLfoMangd[(size_t) m]); knob (kLfoHz[(size_t) m]); }
+            for (auto* c : std::initializer_list<juce::Component*> { &svepLangdBox, &svepFormBox, &pumpTaktBox }) v.push_back (c);
+            for (auto* k : { kSvep, kPump, kPumpRel }) knob (k);
+            break;
+        case 6:
+            v.push_back (&distTypBox); v.push_back (&kompPosBox);
+            for (auto& b : fxBox) v.push_back (&b);
+            knob (kKomp); knob (kLimit);
+            for (auto* k : kChor) knob (k);
+            for (auto* k : kFlan) knob (k);
+            for (auto* k : kFas) knob (k);
+            for (auto* k : kEq) knob (k);
+            break;
+        default: break;
+    }
+    v.erase (std::remove (v.begin(), v.end(), nullptr), v.end());
+    return v;
+}
+
+//==============================================================================
+float StepLane::valueOf (const syra::Step& st) const
+{
+    switch (lane)
+    {
+        case 1:  return float (st.ratch - 1) / 3.f;
+        case 2:  return float (st.nudge) / 75.f;
+        case 3:  return st.cut < 0 ? -1.f : float (st.cut) / 100.f;
+        default: return float (st.prob) / 100.f;
+    }
+}
+
+void StepLane::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat();
+    g.setColour (SyraColours::well);
+    g.fillRoundedRectangle (b, 6.f);
+    const float cw = (b.getWidth() - 8.f) / 16.f, h = b.getHeight() - 22.f;
+    const char* txt[4] = { "%", "x", "%", "%" };
+    for (int k = 0; k < 16; ++k)
+    {
+        const auto& st = pat.s[(size_t) k];
+        const float v = valueOf (st);
+        const auto cell = juce::Rectangle<float> (4.f + cw * (float) k + 2.f, 4.f, cw - 4.f, h);
+        g.setColour (juce::Colours::white.withAlpha (k == playing ? 0.10f : 0.04f));
+        g.fillRoundedRectangle (cell, 3.f);
+        if (v >= 0.f)
+        {
+            const bool active = k < pat.length && st.on;
+            g.setColour (accent.withAlpha (active ? 0.85f : 0.3f));
+            g.fillRoundedRectangle (cell.withTrimmedTop (cell.getHeight() * (1.f - juce::jmax (0.04f, v))), 3.f);
+        }
+        juce::String label;
+        switch (lane)
+        {
+            case 1:  label = juce::String (st.ratch) + txt[1]; break;
+            case 2:  label = st.nudge > 0 ? juce::String (st.nudge) + txt[2] : "-"; break;
+            case 3:  label = st.cut < 0 ? "-" : juce::String (st.cut); break;
+            default: label = juce::String (st.prob) + txt[0]; break;
+        }
+        g.setFont (syraFont (9.5f, true, 0.05f));
+        g.setColour (juce::Colours::white.withAlpha (0.6f));
+        g.drawText (label, (int) cell.getX(), (int) (h + 6.f), (int) cell.getWidth(), 14, juce::Justification::centred);
+    }
+}
+
+void StepLane::edit (const juce::MouseEvent& e)
+{
+    const float cw = ((float) getWidth() - 8.f) / 16.f, h = (float) getHeight() - 22.f;
+    const int k = juce::jlimit (0, 15, (int) (((float) e.x - 4.f) / cw));
+    const float v = juce::jlimit (0.f, 1.f, 1.f - ((float) e.y - 4.f) / h);
+    auto& st = pat.s[(size_t) k];
+    switch (lane)
+    {
+        case 1:  st.ratch = 1 + juce::roundToInt (v * 3.f); break;
+        case 2:  st.nudge = juce::roundToInt (v * 75.f); break;
+        case 3:  st.cut = juce::roundToInt (v * 100.f); break;
+        default: st.prob = juce::roundToInt (v * 100.f); break;
+    }
+    proc.setPattern (pat);
+    repaint();
+}
+
+void StepLane::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const float cw = ((float) getWidth() - 8.f) / 16.f;
+    const int k = juce::jlimit (0, 15, (int) (((float) e.x - 4.f) / cw));
+    auto& st = pat.s[(size_t) k];
+    switch (lane) { case 1: st.ratch = 1; break; case 2: st.nudge = 0; break; case 3: st.cut = -1; break; default: st.prob = 100; break; }
+    proc.setPattern (pat);
+    repaint();
+}
+
 void SyraPanel::visaFlik (int tab)
 {
     flik = tab;
@@ -1244,9 +1538,15 @@ void SyraPanel::visaFlik (int tab)
     for (auto* c : seq) c->setVisible (tab == 0);
     for (auto* c : vv) c->setVisible (tab == 1);
     for (auto* c : dj) c->setVisible (tab == 2);
+    for (int t = 3; t <= 6; ++t)
+        for (auto* c : tabComps (t)) c->setVisible (tab == t);
     fliksSeq.setAlpha (tab == 0 ? 1.f : 0.55f);
     flikVav.setAlpha (tab == 1 ? 1.f : 0.55f);
     flikDjavul.setAlpha (tab == 2 ? 1.f : 0.55f);
+    flikSeq2.setAlpha (tab == 3 ? 1.f : 0.55f);
+    flikMotor.setAlpha (tab == 4 ? 1.f : 0.55f);
+    flikMod.setAlpha (tab == 5 ? 1.f : 0.55f);
+    flikFx.setAlpha (tab == 6 ? 1.f : 0.55f);
     repaint();
 }
 
@@ -1257,6 +1557,7 @@ void SyraPanel::updateAccent()
     lnf.accent = accent;
     scopeView.accent = accent;
     grid.accent = accent;
+    if (lane != nullptr) lane->accent = accent;
     if (weaveView != nullptr) weaveView->accent = accent;
     phStrip.ph = ph;
     scopeView.phText = "pH " + juce::String (ph, 1);
@@ -1276,10 +1577,10 @@ void SyraPanel::timerCallback()
     }
 
     const int pv = proc.patternVersion.load();
-    if (pv != lastPatternVersion) { lastPatternVersion = pv; grid.refresh(); }
+    if (pv != lastPatternVersion) { lastPatternVersion = pv; grid.refresh(); if (lane != nullptr) lane->refresh(); }
 
     const int step = proc.currentStep.load();
-    if (step != grid.playing) { grid.playing = step; grid.repaint(); }
+    if (step != grid.playing) { grid.playing = step; grid.repaint(); if (lane != nullptr) { lane->playing = step; lane->repaint(); } }
 
     const bool seqOn = plain (ParamIDs::seqpa) > 0.5f;
     grid.setAlpha (seqOn ? 1.f : 0.45f);
