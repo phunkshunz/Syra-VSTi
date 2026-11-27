@@ -69,9 +69,9 @@ Byggs i 6 steg, ett steg per chatt. Bocka av här när ett steg är klart.
     SEKV+ har ett stapelspår för värden per steg (sannolikhet, ratchet, dra, cutoff-lås; dubbelklick återställer) och FLYTTA/SPEGLA.
   - CLAP via clap-juce-extensions (stäng av med -DSYRA_CLAP=OFF om det krånglar), fristående app på Mac/Windows.
     Installationsskripten lägger CLAP på rätt ställe. Motortestet flyttat till Linux-jobbet (billigast).
-  - **Inte gjort än:** CLAP-rattsidor (remote controls) - API:t i clap-juce-extensions behöver kollas mot källkoden först.
-    Föreslagna sidor: 1 LJUD (cutoff, reso, env mod, decay, accent, wow, drive, syrahalt), 2 RÖRELSE (svep, pump, mod 1-3 mängd, vib djup, trasig, slide),
-    3 EFFEKTER (dist, distgrad, komp, delay, rum, fas mix, chorus mix, nivå).
-  - **Inte byggt i JUCE här** (ingen JUCE offline). Första riktiga bygget sker i Actions: titta efter kompileringsfel där.
+  - CLAP-rattsidor (remote controls), kontrollerade mot clap-juce-extensions källkod: 1 LJUD (cutoff, reso, env mod, decay, accent, wow, drive, syrahalt),
+    2 RÖRELSE (svep, pump, mod 1-3 mängd, vib djup, trasig, slide), 3 EFFEKTER (dist, distgrad, komp, delay, rum, fas mix, chorus mix, nivå),
+    4 MAKRON (squelch, dubb, bränn, sub, detune, analog, ålder, chans).
+  - Processorn och panelen kompilerade lokalt mot JUCE 8.0.4 (med och utan CLAP): inga fel, inga varningar.
 
 Parkerat: import av TD-3/TB-03-mönster, mönster från ljudfil, mikrotonal stämning (MTS-ESP).

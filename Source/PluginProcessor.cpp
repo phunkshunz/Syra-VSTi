@@ -1092,3 +1092,36 @@ juce::File SyraProcessor::exportPatternMidi()
 
 juce::AudioProcessorEditor* SyraProcessor::createEditor() { return new SyraEditor (*this); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new SyraProcessor(); }
+
+//==============================================================================
+#if SYRA_HAS_CLAP
+// SYRA 3: rattsidor i CLAP. Åtta rattar per sida, i den ordning man vill ha dem under fingrarna.
+namespace
+{
+    struct RemotePage { const char* name; const char* ids[8]; };
+    const RemotePage kRemotePages[] = {
+        { "LJUD",      { ParamIDs::cutoff, ParamIDs::reso, ParamIDs::envmod, ParamIDs::decay, ParamIDs::accent, ParamIDs::wow, ParamIDs::driv, ParamIDs::syrahalt } },
+        { "RÖRELSE",  { ParamIDs::svep, ParamIDs::pump, ParamIDs::lfoMangd[0], ParamIDs::lfoMangd[1], ParamIDs::lfoMangd[2], ParamIDs::vibdjup, ParamIDs::trasig, ParamIDs::slide } },
+        { "EFFEKTER",  { ParamIDs::dist, ParamIDs::distgrad, ParamIDs::komp, ParamIDs::delay, ParamIDs::rum, ParamIDs::fasmix, ParamIDs::chormix, ParamIDs::niva } },
+        { "MAKRON",    { ParamIDs::squelch, ParamIDs::dubb, ParamIDs::brann, ParamIDs::sub, ParamIDs::detune, ParamIDs::analog, ParamIDs::alder, ParamIDs::chans } },
+    };
+}
+
+uint32_t SyraProcessor::remoteControlsPageCount() noexcept
+{
+    return (uint32_t) std::size (kRemotePages);
+}
+
+bool SyraProcessor::remoteControlsPageFill (uint32_t pageIndex, juce::String& sectionName, uint32_t& pageID, juce::String& pageName,
+                                            std::array<juce::AudioProcessorParameter*, CLAP_REMOTE_CONTROLS_COUNT>& params) noexcept
+{
+    if (pageIndex >= remoteControlsPageCount()) return false;
+    const auto& pg = kRemotePages[pageIndex];
+    sectionName = "SYRA";
+    pageID = pageIndex + 1;
+    pageName = juce::String::fromUTF8 (pg.name);
+    for (size_t i = 0; i < params.size(); ++i)
+        params[i] = i < 8 ? apvts.getParameter (pg.ids[i]) : nullptr;
+    return true;
+}
+#endif

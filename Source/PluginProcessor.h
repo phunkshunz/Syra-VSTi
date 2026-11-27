@@ -138,10 +138,25 @@ namespace ParamIDs
     inline constexpr const char* modPan[3]    = { nullptr, "betselpan",    "lakepan" };
 }
 
+#if SYRA_HAS_CLAP
+ #include "clap-juce-extensions/clap-juce-extensions.h"
+#endif
+
 class SyraProcessor : public juce::AudioProcessor
+#if SYRA_HAS_CLAP
+                    , public clap_juce_extensions::clap_juce_audio_processor_capabilities
+#endif
 {
 public:
     SyraProcessor();
+
+#if SYRA_HAS_CLAP
+    // SYRA 3: färdiga rattsidor i CLAP (Bitwig, Launch Control m.fl.)
+    bool supportsRemoteControls() const noexcept override { return true; }
+    uint32_t remoteControlsPageCount() noexcept override;
+    bool remoteControlsPageFill (uint32_t pageIndex, juce::String& sectionName, uint32_t& pageID, juce::String& pageName,
+                                 std::array<juce::AudioProcessorParameter*, CLAP_REMOTE_CONTROLS_COUNT>& params) noexcept override;
+#endif
     ~SyraProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;

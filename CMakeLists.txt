@@ -103,6 +103,9 @@ if(SYRA_CLAP)
     clap_juce_extensions_plugin(TARGET Syra
         CLAP_ID "com.phunkshunz.syra"
         CLAP_FEATURES instrument synthesizer mono)
+    # rattsidor (remote controls) i CLAP
+    target_link_libraries(Syra PRIVATE clap_juce_extensions)
+    target_compile_definitions(Syra PUBLIC SYRA_HAS_CLAP=1)
 endif()
 
 # Ljudmotorn utan JUCE: WAV-renderare for att lyssna/testa utan DAW
