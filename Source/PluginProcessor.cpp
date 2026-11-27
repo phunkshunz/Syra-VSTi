@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "Styret.h"
 #include "PluginEditor.h"
 #include "Licens.h"
 
@@ -158,6 +159,7 @@ SyraProcessor::SyraProcessor()
 #else
     licens::kontrollera();   // finns en giltig nyckel (eller bundle-nyckel) på datorn?
 #endif
+    anmalStyret();
 }
 
 //==============================================================================
@@ -810,3 +812,50 @@ juce::File SyraProcessor::exportPatternMidi()
 
 juce::AudioProcessorEditor* SyraProcessor::createEditor() { return new SyraEditor (*this); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new SyraProcessor(); }
+
+//==============================================================================
+// Launch Control (STYRET, samma fil i alla MASKINHALLEN-maskiner).
+// Övre rattar: ljudet. Nedre rattar: effekter och makron. XL rad 3: VÄVEN m.m.
+// Pads: mönstret och modulerna, live.
+SyraProcessor::~SyraProcessor() { styret::Styret::instans().avanmal (this); }
+
+void SyraProcessor::anmalStyret()
+{
+    styret::Upplagg u;
+    u.maskin = "SYRA";
+    const char* ids[24] = { ParamIDs::cutoff, ParamIDs::reso, ParamIDs::envmod, ParamIDs::decay, ParamIDs::accent, ParamIDs::driv, ParamIDs::syrahalt, ParamIDs::squelch,
+                            ParamIDs::dist, ParamIDs::delay, ParamIDs::delayfb, ParamIDs::rum, ParamIDs::slide, ParamIDs::wow, ParamIDs::brann, ParamIDs::dubb,
+                            ParamIDs::flata, ParamIDs::smitta, ParamIDs::upplos, ParamIDs::mutation, ParamIDs::minne, ParamIDs::sub, ParamIDs::detune, ParamIDs::gate };
+    for (int i = 0; i < 24; ++i) u.rattar[(size_t) i] = ids[i];
+    const char* namn[8] = { "MUTERA", "VÄNSTER", "HÖGER", "NYA SLINGOR", "BETSEL", "LAKE", "DUBBLA RÖSTER", "SEKVENSERARE" };
+    for (int i = 0; i < 8; ++i) u.padNamn[(size_t) i] = juce::String::fromUTF8 (namn[i]);
+    auto vaxla = [this] (const char* id)
+    {
+        if (auto* prm = apvts.getParameter (id))
+        {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->getValue() > 0.5f ? 0.0f : 1.0f);
+            prm->endChangeGesture();
+        }
+    };
+    u.pads[0] = [this]
+    {
+        auto pat = getPattern();
+        std::mt19937 r ((unsigned) juce::Random::getSystemRandom().nextInt());
+        syra::mutatePattern (pat, syra::bankStyle (currentBank.load()), r, 3);
+        setPattern (pat);
+    };
+    u.pads[1] = [this] { auto pat = getPattern(); syra::shiftPattern (pat, -1); setPattern (pat); };
+    u.pads[2] = [this] { auto pat = getPattern(); syra::shiftPattern (pat, 1); setPattern (pat); };
+    u.pads[3] = [this] { regenModules ((juce::uint32) juce::Random::getSystemRandom().nextInt()); };
+    u.pads[4] = [vaxla] { vaxla (ParamIDs::modPa[1]); };
+    u.pads[5] = [vaxla] { vaxla (ParamIDs::modPa[2]); };
+    u.pads[6] = [vaxla] { vaxla (ParamIDs::dubbel); };
+    u.pads[7] = [vaxla] { vaxla (ParamIDs::seqpa); };
+    u.padTand = [this] (int i)
+    {
+        const char* id = i == 4 ? ParamIDs::modPa[1] : i == 5 ? ParamIDs::modPa[2] : i == 6 ? ParamIDs::dubbel : i == 7 ? ParamIDs::seqpa : nullptr;
+        return id != nullptr && v (id) > 0.5f;
+    };
+    styret::Styret::instans().anmal (this, std::move (u));
+}

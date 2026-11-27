@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "Styret.h"
 #include "Sprak.h"
 
 using namespace SyraColours;
@@ -1301,10 +1302,33 @@ SyraEditor::SyraEditor (SyraProcessor& p) : AudioProcessorEditor (&p), proc (p)
     };
     addAndMakeVisible (sprakKnapp);
     addChildComponent (licensRuta);
+    styretEtikett.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+    styretEtikett.setJustificationType (juce::Justification::centredLeft);
+    styretEtikett.setInterceptsMouseClicks (false, false);
+    addChildComponent (styretEtikett);
     setSize (kW, kH);
+    // Launch Control: SYRA tar styret när panelen öppnas och när man klickar i den
+    styret::Styret::instans().taStyret (&proc);
+    addMouseListener (this, true);
+    startTimerHz (15);
 }
 
-SyraEditor::~SyraEditor() = default;
+SyraEditor::~SyraEditor() { stopTimer(); }
+
+void SyraEditor::mouseDown (const juce::MouseEvent&) { styret::Styret::instans().taStyret (&proc); }
+
+void SyraEditor::timerCallback()
+{
+    auto& st = styret::Styret::instans();
+    styretEtikett.setVisible (st.ansluten());
+    if (! st.ansluten()) return;
+    const bool har = st.harStyret (&proc);
+    juce::String t = har ? juce::String ("LAUNCH CONTROL") : juce::String::fromUTF8 (sprak::engelska() ? "LAUNCH CONTROL: CLICK HERE" : "LAUNCH CONTROL: KLICKA HÄR");
+    if (har && juce::Time::getMillisecondCounterHiRes() - st.senastTid() < 2500.0) t = st.senast();
+    if (styretEtikett.getText() != t) styretEtikett.setText (t, juce::dontSendNotification);
+    styretEtikett.setColour (juce::Label::textColourId, har ? SyraColours::acid : juce::Colours::grey);
+    styretEtikett.toFront (false);
+}
 
 void SyraEditor::byggPanel()
 {
@@ -1323,6 +1347,7 @@ void SyraEditor::resized()
 {
     if (panel != nullptr) panel->setBounds (getLocalBounds());
     sprakKnapp.setBounds (150, 26, 38, 14);
+    styretEtikett.setBounds (252, 45, 330, 13);   // bredvid MASKINHALLEN · ACID MACHINE
     licensRuta.setBounds (getLocalBounds());
     licensRuta.toFront (false);
 }

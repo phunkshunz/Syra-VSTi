@@ -279,16 +279,19 @@ private:
 
 //==============================================================================
 // Ramen runt panelen: SV | EN-knappen bygger om panelen på valt språk.
-class SyraEditor : public juce::AudioProcessorEditor
+class SyraEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit SyraEditor (SyraProcessor&);
     ~SyraEditor() override;
     void resized() override;
     void paint (juce::Graphics& g) override { g.fillAll (SyraColours::bg); }
+    void mouseDown (const juce::MouseEvent&) override;   // klick var som helst: SYRA tar Launch Control
 
 private:
     void byggPanel();
+    void timerCallback() override;
+    juce::Label styretEtikett;   // LAUNCH CONTROL / senast vridna ratt
 
     SyraProcessor& proc;
     std::unique_ptr<SyraPanel> panel;

@@ -85,7 +85,8 @@ class SyraProcessor : public juce::AudioProcessor
 {
 public:
     SyraProcessor();
-    ~SyraProcessor() override = default;
+    ~SyraProcessor() override;
+    void anmalStyret();   // Launch Control (se Styret.h)
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}

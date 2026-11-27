@@ -30,3 +30,16 @@ VST3 + AU (Mac, Universal), VST3 (Windows), VST3 + LV2 (Linux). Byggs i GitHub A
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
+
+## Launch Control (STYRET)
+
+Koppla in din Novation Launch Control (eller XL) med USB. Klart: ingen MIDI-routing och ingen mappning. Den MASKINHALLEN-maskin du senast öppnade eller klickade i styrs, och det står LAUNCH CONTROL uppe i panelen.
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Övre rattar | CUTOFF | RESO | ENV | DECAY | ACCENT | DRIV | SYRAHALT | SQUELCH |
+| Nedre rattar | PEDALDIST | DUBDELAY | ÅTERKOPPLING | RUM | SLIDE | WOW | BRÄNN | DUBB |
+| Pads | MUTERA | VÄNSTER | HÖGER | NYA SLINGOR | BETSEL på/av | LAKE på/av | DUBBLA RÖSTER | SEKVENSERARE på/av |
+
+XL: tredje rattraden och faders = FLÄTA, SMITTA, UPPLÖSNING, MUTATION, MINNE, SUB, DETUNE, GATE.
+Rattarna plockar upp: en ratt gör inget förrän den passerar värdet i SYRA, så inget hoppar. Använd fabriksmall 1 (håll FACTORY och tryck pad 1).

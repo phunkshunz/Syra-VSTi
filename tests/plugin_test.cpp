@@ -1,3 +1,4 @@
+#include "Styret.h"
 // SYRA 2: test av pluginet (lokalt): MIDI UT skickar sekvenserarens toner, av = tom MIDI ut, nivåer och nya ljud.
 #include "PluginProcessor.h"
 #include <cstdio>
@@ -64,6 +65,32 @@ int main()
         }
         std::printf ("NYA LJUD %d testade, %d dåliga\n", count, bad);
         check (count == 30 && bad == 0, "de 30 nya ljuden låter utan toppar");
+    }
+    // STYRET: låtsad Launch Control. Ratt 1 (CC 21) = CUTOFF med upplockning, pad 1 = MUTERA, pad 5 = BETSEL
+    {
+        SyraProcessor p;
+        auto& st = styret::Styret::instans();
+        st.taStyret (&p);
+        auto* cut = p.apvts.getRawParameterValue (ParamIDs::cutoff);
+        const float fore = cut->load();
+        st.testaMidi (juce::MidiMessage::controllerEvent (9, 21, 127));   // långt ifrån: står still
+        const float stilla = cut->load();
+        st.testaMidi (juce::MidiMessage::controllerEvent (9, 21, 0));     // passerar: tar över
+        st.testaMidi (juce::MidiMessage::controllerEvent (9, 21, 64));
+        const auto patFore = p.getPattern();
+        st.testaMidi (juce::MidiMessage::noteOn (9, 9, (juce::uint8) 127));
+        const auto patEfter = p.getPattern();
+        bool andrat = false;
+        for (size_t i = 0; i < patFore.s.size(); ++i) if (patFore.s[i].note != patEfter.s[i].note || patFore.s[i].acc != patEfter.s[i].acc
+                                                         || patFore.s[i].slide != patEfter.s[i].slide || patFore.s[i].on != patEfter.s[i].on || patFore.s[i].oct != patEfter.s[i].oct) andrat = true;
+        const float betselFore = p.apvts.getRawParameterValue (ParamIDs::modPa[1])->load();
+        st.testaMidi (juce::MidiMessage::noteOn (9, 25, (juce::uint8) 127));
+        const float betselEfter = p.apvts.getRawParameterValue (ParamIDs::modPa[1])->load();
+        std::printf ("STYRET cutoff %.2f -> %.2f -> %.2f, mönster ändrat %d, BETSEL %.0f -> %.0f\n", fore, stilla, cut->load(), andrat, betselFore, betselEfter);
+        check (std::abs (stilla - fore) < 0.001f, "STYRET: ratten hoppar inte innan den plockat upp");
+        check (std::abs (cut->load() - 64.0f / 127.0f) < 0.01f, "STYRET: ratten styr CUTOFF");
+        check (andrat, "STYRET: pad 1 muterar mönstret");
+        check (betselEfter != betselFore, "STYRET: pad 5 slår på/av BETSEL");
     }
     std::printf ("\n%s\n", fails ? "FEL" : "ALL OK");
     return fails;
